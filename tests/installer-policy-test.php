@@ -5,6 +5,11 @@ class xPDOTransport {
 }
 class PolicyMock {
     public $settings=[];
+    public $nativeFile=0644, $nativeFolder=0755;
+    function getCacheManager() { return $this; }
+    function getFilePermissions() { return $this->nativeFile; }
+    function getFolderPermissions() { return $this->nativeFolder; }
+    function log($level,$message) {}
     function getOption($key,$options=[],$default=null) { return $options[$key] ?? $this->settings[$key] ?? $default; }
 }
 $options=['action'=>'uninstall'];
@@ -26,9 +31,17 @@ try {
     checkPolicy(array_values(schemastudio_pl9_modes($m,[]))===[0640,0750],'explicit settings');
     checkPolicy(schemastudio_pl9_modes($m,['new_file_permissions'=>'0466'])===false,'reject owner read-only');
     checkPolicy(schemastudio_pl9_modes($m,['new_file_permissions'=>'0666'])===false,'reject world writable');
+    $m->settings=[];
+    umask(0077);
+    $m->nativeFile=0466; $m->nativeFolder=0700;
     $object=(object)['xpdo'=>$m];
     $options=['action'=>'upgrade'];
     checkPolicy((include __DIR__.'/../_build/resolvers/permissions.resolver.php') === true,'resolver returns success');
-    checkPolicy($options['new_file_permissions']===0640 && $options['new_folder_permissions']===0750,'resolver passes integer modes');
-    checkPolicy($m->settings['new_file_permissions']==='0640','global settings unchanged');
+    checkPolicy($options['new_file_permissions']===0600 && $options['new_folder_permissions']===0700,'resolver passes integer modes');
+    checkPolicy($m->settings===[],'global settings unchanged');
+    $m->nativeFile=0600;
+    $options=['action'=>'upgrade'];
+    checkPolicy((include __DIR__.'/../_build/resolvers/permissions.resolver.php') === true,'native resolver success');
+    checkPolicy(!isset($options['new_file_permissions'], $options['new_folder_permissions']),'native modes not overridden');
+    checkPolicy(umask()===0077,'process umask unchanged');
 } finally { umask($old); }
