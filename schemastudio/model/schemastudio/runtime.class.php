@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli' && (
 
 /** Runtime policy and safe HTML insertion. No dependency on MODX classes. */
 final class SchemaStudioRuntime {
-    const VERSION = '0.2.6-pl8';
+    const VERSION = '0.2.6-pl9';
 
     /** Normalize currency labels without changing monetary amounts. */
     public static function normalizeCurrency($value) {
