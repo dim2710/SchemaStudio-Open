@@ -194,4 +194,52 @@ if (!defined('MODX_CORE_PATH') ||
     return false;
 }
 
+
+/* SS-026-019: refuse unsafe upgrades before native file resolvers.
+ * This is a read-only gate; never repair permissions implicitly.
+ */
+if ($ssInstalling) {
+    $ssWritableTree = static function ($root) use ($ssModx) {
+        $path = rtrim($root, '/\\');
+        $reject = static function ($name) use ($ssModx) {
+            clearstatcache(true, $name);
+            $mode = @fileperms($name);
+            $ssModx->log(1, '[SchemaStudio] Installation refused: inaccessible destination: '
+                . $name . '; mode=' . ($mode === false ? 'unknown' : sprintf('%04o', $mode & 07777))
+                . '. Ask the administrator to restore component access according to hosting policy.');
+            return false;
+        };
+        foreach (['components', 'schemastudio'] as $part) {
+            $next = $path . '/' . $part;
+            if (!file_exists($next)) {
+                return is_writable($path) && is_executable($path) ? true : $reject($path);
+            }
+            $path = $next;
+        }
+        if (!is_writable($path) || !is_executable($path)) {
+            return $reject($path);
+        }
+        try {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST
+            );
+            foreach ($iterator as $entry) {
+                $name = $entry->getPathname();
+                if (is_link($name) || !is_readable($name) || !is_writable($name)
+                    || ($entry->isDir() && !is_executable($name))
+                    || (!$entry->isDir() && !$entry->isFile())) {
+                    return $reject($name);
+                }
+            }
+        } catch (Throwable $e) {
+            return $reject($path);
+        }
+        return true;
+    };
+    if (!$ssWritableTree(MODX_CORE_PATH) || !$ssWritableTree(MODX_ASSETS_PATH)) {
+        return false;
+    }
+}
+
 return true;
