@@ -47,7 +47,7 @@ class SchemaStudioTemplateGraph {
             elseif(!$item)$reason='ресурс не найден';
             elseif((int)$item->get('deleted'))$reason='удалён';
             elseif(!(int)$item->get('published'))$reason='не опубликован';
-            elseif($item->get('privateweb')||!$item->checkPolicy('view'))$reason='нет публичного доступа';
+            elseif(!$this->helper->isPublic($item))$reason='нет публичного доступа';
             elseif($id===(int)$r->get('id'))$reason='текущий ресурс';
             elseif($item->get('context_key')!==$r->get('context_key'))$reason='другой контекст';
             elseif(count($out)>=200)$reason='лимит 200 элементов';
