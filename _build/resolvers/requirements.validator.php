@@ -15,7 +15,7 @@ $ssUninstalling =
     $ssAction === $ssTransport::ACTION_UNINSTALL;
 
 if (!$ssInstalling && !$ssUninstalling) {
-    return true;
+    return false;
 }
 
 $ssModx = isset($transport) && $transport
@@ -159,6 +159,10 @@ $ssSafeTree = static function ($root) {
                 return false;
             }
 
+            if ($entry->isFile()) {
+                $stat = @lstat($name);
+                if (!$stat || $stat['nlink'] !== 1) return false;
+            }
             if (!$entry->isFile() && !$entry->isDir()) {
                 return false;
             }
