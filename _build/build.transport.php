@@ -46,12 +46,15 @@ $builder->setPackageAttributes(array(
 $ssManifest = [];
 foreach (['core', 'assets'] as $ssTree) {
     $ssRoot = rtrim($sources[$ssTree], '/');
-    $ssIterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ssRoot, FilesystemIterator::SKIP_DOTS));
+    $ssIterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ssRoot, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
     foreach ($ssIterator as $ssEntry) {
         $ssPath = $ssEntry->getPathname();
-        if ($ssEntry->isLink() || !$ssEntry->isFile()) {
+        if ($ssEntry->isLink() || (!$ssEntry->isFile() && !$ssEntry->isDir()) || realpath($ssPath) !== $ssPath) {
             throw new RuntimeException('Unsafe build payload: '.$ssPath);
         }
+        if ($ssEntry->isDir()) continue;
+        $ssStat = lstat($ssPath);
+        if (!$ssStat || $ssStat['nlink'] !== 1) throw new RuntimeException('Unsafe build hardlink: '.$ssPath);
         $ssHash = hash_file('sha256', $ssPath);
         if ($ssHash === false) throw new RuntimeException('Cannot hash '.$ssPath);
         $ssManifest[$ssTree][substr($ssPath, strlen($ssRoot)+1)] = $ssHash;
