@@ -22,4 +22,4 @@ Use an isolated MODX installation and back up files and database before installa
 
 ## License
 
-GPL-3.0 is planned, subject to completion of the provenance and dependency review. No public release has been made yet.
+The prepared source distribution uses GPL-3.0-only. Source upload and public release are pending.
