@@ -37,15 +37,47 @@ class SchemaStudioResourceHelper
         return rtrim($url, '/') . '/';
     }
 
-    /** Shared policy for legacy and v2 public graphs. */
+    /** Public eligibility is independent of the manager's sudo privileges. */
     public function isPublic($resource, $context = null)
     {
-        return $resource instanceof SchemaStudioResourceBase
-            && (int)$resource->get('id') > 0 && !(int)$resource->get('deleted')
-            && (int)$resource->get('published') && !$resource->get('privateweb')
-            && (string)$resource->get('context_key') !== '' && $resource->get('context_key') !== 'mgr'
-            && ($context === null || $resource->get('context_key') === $context)
-            && $resource->checkPolicy('view');
+        if (!($resource instanceof SchemaStudioResourceBase)
+            || (int)$resource->get('id') <= 0 || $resource->get('deleted')
+            || !$resource->get('published')) return false;
+        $key = (string)$resource->get('context_key');
+        if ($key === '' || $key === 'mgr' || ($context !== null && $key !== $context)) return false;
+        // Preserve the legacy restriction only where the field exists.
+        if (!SchemaStudioModxCompat::is3() && $resource->get('privateweb')) return false;
+        try {
+            if (!$resource->checkPolicy('view')) return false;
+            $ctx = $this->modx->getContext($key);
+            if (!$ctx) return false;
+            return $this->anonymousAllows($ctx, $key, 'load')
+                && $this->anonymousAllows($resource, $key, 'load')
+                && $this->anonymousAllows($resource, $key, 'view');
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /** Evaluate anonymous grants in the explicit target context, without session changes. */
+    private function anonymousAllows($object, $context, $permission)
+    {
+        $policies = $object->findPolicy($context);
+        if (!is_array($policies)) return false;
+        if (!$policies) return true;
+        foreach ($policies as $targets) {
+            foreach ($targets as $grants) {
+                foreach ($grants as $grant) {
+                    if (!isset($grant['principal'], $grant['authority'], $grant['policy'])
+                        || (string)$grant['principal'] !== '0'
+                        || !is_numeric($grant['authority']) || (int)$grant['authority'] < 0
+                        || !is_array($grant['policy'])) continue;
+                    // Do not interpret missing or malformed policy data as a public grant.
+                    if (!empty($grant['policy'][$permission])) return true;
+                }
+            }
+        }
+        return false;
     }
 
     public function normalizeUrl($url)
