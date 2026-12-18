@@ -226,7 +226,7 @@ if ($ssInstalling) {
             );
             foreach ($iterator as $entry) {
                 $name = $entry->getPathname();
-                if (is_link($name) || !is_readable($name) || !is_writable($name)
+                if (is_link($name) || ($entry->isFile() && @lstat($name)['nlink'] !== 1) || !is_readable($name) || !is_writable($name)
                     || ($entry->isDir() && !is_executable($name))
                     || (!$entry->isDir() && !$entry->isFile())) {
                     return $reject($name);
@@ -240,6 +240,37 @@ if ($ssInstalling) {
     if (!$ssWritableTree(MODX_CORE_PATH) || !$ssWritableTree(MODX_ASSETS_PATH)) {
         return false;
     }
+}
+
+/* Calculate policy without xPDO's defective subtraction formula.
+ * Explicit administrator settings take precedence; unsafe modes are refused.
+ */
+if (!function_exists('schemastudio_pl9_modes')) {
+    function schemastudio_pl9_modes($modx, array $options) {
+        $result = [];
+        foreach (['new_file_permissions' => 0666, 'new_folder_permissions' => 0777] as $key => $base) {
+            $value = $modx->getOption($key, $options, null);
+            if ($value === null || $value === '') {
+                $mode = $base & ~umask();
+            } elseif (is_string($value) && preg_match('/^[0-7]{3,4}$/D', $value)) {
+                $mode = octdec($value);
+            } elseif (is_int($value)) {
+                $mode = $value;
+            } else {
+                return false;
+            }
+            $required = $base === 0666 ? 0600 : 0700;
+            if (($mode & $required) !== $required || ($mode & ~$base) !== 0 || ($mode & 0002)) {
+                return false;
+            }
+            $result[$key] = $mode;
+        }
+        return $result;
+    }
+}
+if ($ssInstalling && schemastudio_pl9_modes($ssModx, $options) === false) {
+    $ssModx->log(1, '[SchemaStudio] Installation refused: unsafe or unsupported file permission policy.');
+    return false;
 }
 
 return true;
