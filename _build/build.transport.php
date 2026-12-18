@@ -46,6 +46,8 @@ $builder->setPackageAttributes(array(
 $ssManifest = [];
 foreach (['core', 'assets'] as $ssTree) {
     $ssRoot = rtrim($sources[$ssTree], '/');
+    if (is_link($ssRoot) || realpath($ssRoot) !== $ssRoot || !is_dir($ssRoot)) throw new RuntimeException('Unsafe build root: '.$ssRoot);
+    $ssManifest[$ssTree] = [];
     $ssIterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ssRoot, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
     foreach ($ssIterator as $ssEntry) {
         $ssPath = $ssEntry->getPathname();
@@ -59,6 +61,7 @@ foreach (['core', 'assets'] as $ssTree) {
         if ($ssHash === false) throw new RuntimeException('Cannot hash '.$ssPath);
         $ssManifest[$ssTree][substr($ssPath, strlen($ssRoot)+1)] = $ssHash;
     }
+    if (!$ssManifest[$ssTree]) throw new RuntimeException('Empty build payload: '.$ssTree);
     ksort($ssManifest[$ssTree]);
 }
 $ssTemp = sys_get_temp_dir().'/schemastudio-'.bin2hex(random_bytes(12));
