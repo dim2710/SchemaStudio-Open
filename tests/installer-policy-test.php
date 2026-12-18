@@ -28,7 +28,7 @@ try {
     checkPolicy(schemastudio_pl9_modes($m,['new_file_permissions'=>'0666'])===false,'reject world writable');
     $object=(object)['xpdo'=>$m];
     $options=['action'=>'upgrade'];
-    checkPolicy(include __DIR__.'/../_build/resolvers/permissions.resolver.php','resolver returns success');
+    checkPolicy((include __DIR__.'/../_build/resolvers/permissions.resolver.php') === true,'resolver returns success');
     checkPolicy($options['new_file_permissions']===0640 && $options['new_folder_permissions']===0750,'resolver passes integer modes');
     checkPolicy($m->settings['new_file_permissions']==='0640','global settings unchanged');
 } finally { umask($old); }
