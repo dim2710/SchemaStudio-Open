@@ -16,7 +16,13 @@ if (!$ssManifest || $ssModes === false) {
 foreach ($ssManifest as $ssTree => $ssEntries) {
     $ssRoot = rtrim($ssTree === 'core' ? MODX_CORE_PATH : MODX_ASSETS_PATH, '/\\')
         . '/components/schemastudio/';
+    $ssDirs = [rtrim($ssRoot, '/') => true];
     foreach ($ssEntries as $ssRelative => $ssHash) {
+        $ssDir = dirname($ssRoot . $ssRelative);
+        while (strlen($ssDir) >= strlen(rtrim($ssRoot, '/'))) {
+            $ssDirs[$ssDir] = true;
+            $ssDir = dirname($ssDir);
+        }
         $ssPath = $ssRoot . $ssRelative;
         clearstatcache(true, $ssPath);
         $ssStat = @lstat($ssPath);
@@ -27,6 +33,16 @@ foreach ($ssManifest as $ssTree => $ssEntries) {
             || @hash_file('sha256', $ssPath) !== $ssHash) {
             $ssModx->log(1, '[SchemaStudio] DEPLOYMENT FAILED: ' . $ssPath
                 . '. Do not use the new version; restore the verified backup.');
+            return false;
+        }
+    }
+    foreach (array_keys($ssDirs) as $ssDir) {
+        clearstatcache(true, $ssDir);
+        $ssStat = @lstat($ssDir);
+        if (!$ssStat || is_link($ssDir) || !is_dir($ssDir)
+            || realpath($ssDir) !== $ssDir || !is_readable($ssDir)
+            || !is_executable($ssDir) || ($ssStat['mode'] & 0002)) {
+            $ssModx->log(1, '[SchemaStudio] Unsafe deployed directory: ' . $ssDir);
             return false;
         }
     }
