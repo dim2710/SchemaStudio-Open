@@ -2,7 +2,7 @@
 define('PKG_NAME', 'SchemaStudio');
 define('PKG_NAME_LOWER', 'schemastudio');
 define('PKG_VERSION', '0.2.6');
-define('PKG_RELEASE', 'pl8');
+define('PKG_RELEASE', 'pl9');
 
 $root = dirname(dirname(__FILE__)) . '/';
 $modxRoot = getenv('SCHEMASTUDIO_MODX_ROOT');
