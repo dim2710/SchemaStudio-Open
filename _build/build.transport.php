@@ -42,6 +42,35 @@ $builder->setPackageAttributes(array(
     'license' => packageTab('SchemaStudio — лицензия', $sources['core'] . 'docs/license.md'),
 ));
 
+// Generate a trusted manifest outside the shipped payload.
+$ssManifest = [];
+foreach (['core', 'assets'] as $ssTree) {
+    $ssRoot = rtrim($sources[$ssTree], '/');
+    $ssIterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ssRoot, FilesystemIterator::SKIP_DOTS));
+    foreach ($ssIterator as $ssEntry) {
+        $ssPath = $ssEntry->getPathname();
+        if ($ssEntry->isLink() || !$ssEntry->isFile()) {
+            throw new RuntimeException('Unsafe build payload: '.$ssPath);
+        }
+        $ssHash = hash_file('sha256', $ssPath);
+        if ($ssHash === false) throw new RuntimeException('Cannot hash '.$ssPath);
+        $ssManifest[$ssTree][substr($ssPath, strlen($ssRoot)+1)] = $ssHash;
+    }
+    ksort($ssManifest[$ssTree]);
+}
+$ssTemp = sys_get_temp_dir().'/schemastudio-'.bin2hex(random_bytes(12));
+if (!mkdir($ssTemp, 0700)) throw new RuntimeException('Cannot create validator staging');
+$ssValidator = $ssTemp.'/payload.validator.php';
+register_shutdown_function(static function () use ($ssValidator, $ssTemp) {
+    if (is_file($ssValidator)) unlink($ssValidator);
+    rmdir($ssTemp);
+});
+$ssTemplate = file_get_contents($sources['resolvers'].'payload.validator.php');
+$ssGenerated = str_replace('/* BUILD_MANIFEST */ []', var_export($ssManifest, true), $ssTemplate, $ssCount);
+if ($ssCount !== 1 || file_put_contents($ssValidator, $ssGenerated) !== strlen($ssGenerated)) {
+    throw new RuntimeException('Cannot generate payload validator');
+}
+
 $category = $modx->newObject('modCategory');
 $category->set('category', PKG_NAME);
 $categoryVehicle = $builder->createVehicle($category, array(
@@ -51,6 +80,7 @@ $categoryVehicle = $builder->createVehicle($category, array(
     xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL => true,
 ));
 $categoryVehicle->validate('php', array('source'=>$sources['resolvers'].'requirements.validator.php'));
+$categoryVehicle->resolve('php', array('source'=>$sources['resolvers'].'permissions.resolver.php'));
 $categoryVehicle->resolve('file', array(
     'source' => $sources['core'],
     'target' => "return MODX_CORE_PATH . 'components/';",
@@ -59,10 +89,6 @@ $categoryVehicle->resolve('file', array(
     'source' => $sources['assets'],
     'target' => "return MODX_ASSETS_PATH . 'components/';",
 ));
-$categoryVehicle->resolve('php', array('source' => $sources['resolvers'] . 'files.resolver.php'));
-$categoryVehicle->resolve('php', array('source' => $sources['resolvers'] . 'tables.resolver.php'));
-$categoryVehicle->resolve('php', array('source' => $sources['resolvers'] . 'paths.resolver.php'));
-$categoryVehicle->resolve('php', array('source' => $sources['resolvers'] . 'legacy-tab.resolver.php'));
 $builder->putVehicle($categoryVehicle);
 
 $snippet = $modx->newObject('modSnippet');
@@ -75,11 +101,17 @@ $snippet->setProperties(array(
     'debug' => array('name'=>'debug','desc'=>'Устаревший параметр. Публичная диагностика отключена; используйте предпросмотр.','type'=>'combo-boolean','value'=>false,'area'=>'Диагностика'),
     'output' => array('name'=>'output','desc'=>'script или json.','type'=>'textfield','value'=>'script','area'=>'Основные'),
 ));
-$builder->putVehicle($builder->createVehicle($snippet, array(
+$snippetVehicle = $builder->createVehicle($snippet, array(
     xPDOTransport::PRESERVE_KEYS => false,
     xPDOTransport::UPDATE_OBJECT => true,
     xPDOTransport::UNIQUE_KEY => 'name',
-)));
+    xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL => true,
+));
+$snippetVehicle->validate('php', array('source'=>$ssValidator));
+$snippetVehicle->resolve('php', array('source'=>$sources['resolvers'].'tables.resolver.php'));
+$snippetVehicle->resolve('php', array('source'=>$sources['resolvers'].'paths.resolver.php'));
+$snippetVehicle->resolve('php', array('source'=>$sources['resolvers'].'legacy-tab.resolver.php'));
+$builder->putVehicle($snippetVehicle);
 
 $auto = $modx->newObject('modPlugin');
 $auto->fromArray(array('name'=>'SchemaStudioAutoOutput','description'=>'Optional JSON-LD insertion before closing head.','plugincode'=>getElementContent($sources['plugins'].'schemastudioauto.plugin.php'),'disabled'=>false,'category'=>0),'',true,true);
