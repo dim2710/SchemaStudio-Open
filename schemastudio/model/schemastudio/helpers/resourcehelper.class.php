@@ -63,6 +63,7 @@ class SchemaStudioResourceHelper
      * Read ACL rows explicitly: native findPolicy() conflates query failure and no ACL.
      * Enforce configured restrictions conservatively even if ACL processing is disabled.
      */
+    private $anonymousAcl = array();
     private function anonymousAllows($object, $context, $permission)
     {
         $m = $this->modx;
@@ -84,10 +85,15 @@ class SchemaStudioResourceHelper
                 WHERE A.target=:target AND A.principal_class=:principal";
             $params = array(':target'=>$context, ':principal'=>$principal);
         }
-        $stmt = $m->prepare($sql);
-        if (!$stmt || !$stmt->execute($params)) return false;
-        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        if (!is_array($rows) || $stmt->errorCode() !== '00000') return false;
+        $cacheKey = $context . ':' . ($object instanceof SchemaStudioResourceBase ? (int)$object->get('id') : 'context');
+        if (!array_key_exists($cacheKey, $this->anonymousAcl)) {
+            $stmt = $m->prepare($sql);
+            if (!$stmt || !$stmt->execute($params)) return false;
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            if (!is_array($rows) || $stmt->errorCode() !== '00000') return false;
+            $this->anonymousAcl[$cacheKey] = $rows;
+        }
+        $rows = $this->anonymousAcl[$cacheKey];
         if (!$rows) return true;
         foreach ($rows as $grant) {
             if ((string)$grant['principal'] !== '0'
