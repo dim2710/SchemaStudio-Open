@@ -137,7 +137,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         if(!SchemaStudioGlobalConfig::context($m,$key))return $this->failure('Контекст не найден или недоступен.');
         if($op==='global_load'){
             $q=$m->newQuery(SchemaStudioModxCompat::model('modResource'),['context_key'=>$key,'deleted'=>0,'published'=>1]);$q->sortby('id','ASC');$q->limit(200);
-            $resources=[];foreach($m->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)if((new SchemaStudioResourceHelper($m))->isPublic($r,$key))$resources[]=['id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle')];
+            $helper=new SchemaStudioResourceHelper($m);$resources=[];foreach($m->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)if($helper->isPublic($r,$key))$resources[]=['id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle')];
             $settings=[];foreach(['site_url','site_name','cultureKey'] as $name)$settings[$name]=SchemaStudioGlobalConfig::setting($m,$key,$name);
             return $this->success('', ['config'=>SchemaStudioGlobalConfig::load($m,$key),'resources'=>$resources,'settings'=>$settings]);
         }
