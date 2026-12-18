@@ -73,7 +73,19 @@ register_shutdown_function(static function () use ($ssValidator, $ssTemp) {
 });
 $ssTemplate = file_get_contents($sources['resolvers'].'payload.validator.php');
 $ssGenerated = str_replace('/* BUILD_MANIFEST */ []', var_export($ssManifest, true), $ssTemplate, $ssCount);
-if ($ssCount !== 1 || file_put_contents($ssValidator, $ssGenerated) !== strlen($ssGenerated)) {
+if ($ssCount !== 1) throw new RuntimeException('Invalid payload validator template');
+// Critical post-copy operations share one aborting validator.
+$ssGenerated = preg_replace('/return true;\s*$/D', '', $ssGenerated, 1, $ssTailCount);
+if ($ssTailCount !== 1) throw new RuntimeException('Invalid validator ending');
+foreach (['tables', 'paths', 'legacy-tab'] as $ssStep) {
+    $ssCode = file_get_contents($sources['resolvers'].$ssStep.'.resolver.php');
+    if ($ssCode === false || strpos($ssCode, '<?php') !== 0) throw new RuntimeException('Invalid installer step');
+    $ssGenerated .= "\ntry { if ((static function (\$object, \$options) {\n";
+    $ssGenerated .= substr($ssCode, 5);
+    $ssGenerated .= "\n})(\$object, \$options) !== true) return false; } catch (\\Throwable \$e) { return false; }\n";
+}
+$ssGenerated .= "\nreturn true;\n";
+if (file_put_contents($ssValidator, $ssGenerated) !== strlen($ssGenerated)) {
     throw new RuntimeException('Cannot generate payload validator');
 }
 
@@ -114,9 +126,6 @@ $snippetVehicle = $builder->createVehicle($snippet, array(
     xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL => true,
 ));
 $snippetVehicle->validate('php', array('source'=>$ssValidator));
-$snippetVehicle->resolve('php', array('source'=>$sources['resolvers'].'tables.resolver.php'));
-$snippetVehicle->resolve('php', array('source'=>$sources['resolvers'].'paths.resolver.php'));
-$snippetVehicle->resolve('php', array('source'=>$sources['resolvers'].'legacy-tab.resolver.php'));
 $builder->putVehicle($snippetVehicle);
 
 $auto = $modx->newObject('modPlugin');
