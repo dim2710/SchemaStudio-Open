@@ -1,0 +1,79 @@
+name: Build SchemaStudio transport (private QA)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-root
+          MYSQL_DATABASE: modx_ci
+          MYSQL_USER: modx_ci
+          MYSQL_PASSWORD: ci-only-db
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: pdo_mysql, zip, gd, mbstring, curl, xml, simplexml, dom
+          coverage: none
+      - name: Verify PHP and lint source
+        run: |
+          php -r 'foreach (["pdo_mysql","zip","gd","mbstring","SimpleXML"] as $e) { if (!extension_loaded($e)) exit(1); }'
+          find . -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Obtain verified MODX distribution
+        run: |
+          curl --fail --location --retry 3 'https://modx.com/download/direct?id=modx-2.8.8-pl.zip' -o "$RUNNER_TEMP/modx.zip"
+          echo "e2eca7e39406a379ae337ccc552d56c69eec0b37697218226a0bbfef50d072a0  $RUNNER_TEMP/modx.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/modx.zip" -d "$RUNNER_TEMP/modx"
+          echo "SCHEMASTUDIO_MODX_ROOT=$RUNNER_TEMP/modx/modx-2.8.8-pl" >> "$GITHUB_ENV"
+      - name: Install disposable MODX
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path(os.environ['SCHEMASTUDIO_MODX_ROOT'])
+          tree = ET.parse(root/'setup/config.dist.new.xml')
+          values = dict(database_server='127.0.0.1', database='modx_ci', database_user='modx_ci', database_password='ci-only-db', cmsadmin='ciadmin', cmspassword='CI-only-Admin-2026!', cmsadminemail='ci@example.org', core_path=str(root/'core')+'/', context_mgr_path=str(root/'manager')+'/', context_connectors_path=str(root/'connectors')+'/', context_web_path=str(root)+'/', context_mgr_url='/manager/', context_connectors_url='/connectors/', context_web_url='/', inplace='1', remove_setup_directory='0')
+          for k,v in values.items():
+              tree.getroot().find(k).text=v
+          tree.write(root/'setup/config.xml', encoding='utf-8')
+          PY
+          cd "$SCHEMASTUDIO_MODX_ROOT/setup"
+          php index.php --installmode=new
+          test -s ../core/config/config.inc.php
+          test -s ../config.core.php
+      - name: Build native transport
+        run: |
+          php build_schemastudio.php
+          mkdir -p dist
+          cp "$SCHEMASTUDIO_MODX_ROOT/core/packages/schemastudio-0.2.6-pl8.transport.zip" dist/
+          unzip -t dist/*.transport.zip
+          python3 - <<'PY'
+          import zipfile, pathlib
+          p = next(pathlib.Path('dist').glob('*.transport.zip'))
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              names = z.namelist()
+              assert any(n.endswith('manifest.php') for n in names), names
+              assert any(n.endswith('files.resolver.resolver') for n in names), names
+              assert any(b'GNU GENERAL PUBLIC LICENSE' in z.read(n) for n in names if n.endswith('manifest.php'))
+          PY
+          (cd dist && sha256sum *.transport.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schemastudio-0.2.6-pl8-private-qa
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
