@@ -152,7 +152,7 @@ class SchemaStudio
 
     private function appendGlobals(array $graph,$resource,?array $override)
     {
-        if (!$graph || !(int)$resource->get('published') || $resource->get('deleted') || $resource->get('privateweb') || !$resource->checkPolicy('view')) return $graph;
+        if (!$graph || !$this->helper->isPublic($resource)) return $graph;
         $key=(string)$resource->get('context_key');
         if ($key==='' || $key==='mgr') return $graph;
         try {
