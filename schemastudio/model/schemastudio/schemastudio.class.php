@@ -1,0 +1,276 @@
+<?php
+
+// SchemaStudio: protect internal PHP files from direct HTTP access.
+if (PHP_SAPI !== 'cli' && (
+    !defined('MODX_CORE_PATH') ||
+    (isset($_SERVER['SCRIPT_FILENAME']) &&
+     realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__)
+)) {
+    http_response_code(403);
+    exit;
+}
+
+
+require_once dirname(__DIR__,2).'/compatibility.php';
+SchemaStudioModxCompat::bind('SchemaStudioModxBase','modX','MODX\Revolution\modX');
+SchemaStudioModxCompat::bind('SchemaStudioResourceBase','modResource','MODX\Revolution\modResource');
+/**
+ * SchemaStudio autonomous JSON-LD generator.
+ *
+ * @package schemastudio
+ */
+class SchemaStudio
+{
+    /** @var modX */
+    public $modx;
+    /** @var array */
+    protected $properties = array();
+    /** @var SchemaStudioDiagnostics */
+    protected $diagnostics;
+    /** @var SchemaStudioResourceHelper */
+    protected $helper;
+    /** @var string */
+    protected $corePath;
+
+    public function __construct(SchemaStudioModxBase $modx, array $properties = array())
+    {
+        $this->modx = $modx;
+        $this->properties = $properties;
+        $this->corePath = SchemaStudioModxCompat::corePath($this->modx);
+
+        require_once $this->corePath . 'model/schemastudio/diagnostics.class.php';
+        require_once $this->corePath . 'model/schemastudio/config/templateconfig.class.php';
+        require_once $this->corePath . 'model/schemastudio/config/templategraph.class.php';
+        require_once $this->corePath . 'model/schemastudio/config/globalconfig.class.php';
+        require_once $this->corePath . 'model/schemastudio/config/globalgraph.class.php';
+        require_once $this->corePath . 'model/schemastudio/helpers/resourcehelper.class.php';
+
+        $this->diagnostics = new SchemaStudioDiagnostics();
+        $this->helper = new SchemaStudioResourceHelper($modx);
+    }
+
+    public function render()
+    {
+        // A public snippet must never publish another context's data on the current page.
+        $targetId = (int)$this->getOption('resourceId', 0);
+        if ($targetId > 0) {
+            $current = $this->modx->resource;
+            if (!$current instanceof SchemaStudioResourceBase) return '';
+            if ($targetId !== (int)$current->get('id')) {
+                $target = $this->helper->getResource($targetId);
+                if (!$this->helper->isPublic($target, $current->get('context_key'))) return '';
+            }
+        }
+        $result = $this->buildGraph();
+        if (empty($result['graph'])) {
+            return '';
+        }
+
+        $json = json_encode(array(
+            '@context' => 'https://schema.org',
+            '@graph' => $result['graph'],
+        ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
+        if ($json === false || strlen($json)>2097152) return '';
+        // JSON string values must not introduce executable MODX template tags when
+        // a snippet result is parsed again. Escape brackets only inside JSON strings.
+        $json = preg_replace_callback('~"(?:[^"\\\\]|\\\\.)*"~s', static function ($match) {
+            return str_replace(array('[', ']'), array('\\u005B', '\\u005D'), $match[0]);
+        }, $json);
+        if ($json === null || strlen($json)>2097152) return '';
+
+        $outputMode = isset($this->properties['output']) ? $this->properties['output'] : 'script';
+        if ($outputMode === 'json') {
+            return $json;
+        }
+
+        $output = '<script type="application/ld+json">' . $json . '</script>';
+        return $output;
+    }
+
+    public function buildGraph($resourceId = null, ?array $configOverride = null, ?array $globalOverride = null)
+    {
+        $this->diagnostics = new SchemaStudioDiagnostics();
+        $resourceId = $resourceId !== null ? (int)$resourceId : (int)$this->getOption('resourceId', 0);
+        if ($resourceId <= 0 && $this->modx->resource instanceof SchemaStudioResourceBase) {
+            $resourceId = (int)$this->modx->resource->get('id');
+        }
+        if ($resourceId <= 0) {
+            $this->diagnostics->error('General', 'Не удалось определить resourceId.');
+            return array('graph' => array(), 'diagnostics' => $this->diagnostics->toArray());
+        }
+
+        $resource = $this->helper->getResource($resourceId);
+        if (!$resource) {
+            $this->diagnostics->error('General', 'Ресурс #' . $resourceId . ' не найден.');
+            return array('graph' => array(), 'diagnostics' => $this->diagnostics->toArray());
+        }
+
+        $preview = !empty($this->properties['managerPreview']) && $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');
+        if (!$preview && !$this->helper->isPublic($resource)) return array('graph'=>array(),'diagnostics'=>array());
+        try {
+            $config = $configOverride !== null ? $configOverride : $this->loadResourceConfig($resourceId);
+            if ($configOverride === null && $config === array()) {
+                $config = SchemaStudioTemplateConfig::load($this->modx, 'template', (int)$resource->get('template'));
+            }
+            if (isset($config['version']) && $config['version'] === '2.0') {
+                $builder = new SchemaStudioTemplateGraph($this->modx,$this->helper,$this->diagnostics,$preview);
+                $result = $builder->build($resource,$config);
+                $result['graph']=$this->appendGlobals($result['graph'],$resource,$globalOverride);
+                $result['diagnostics']=$this->diagnostics->toArray();
+                return $result;
+            }
+        } catch (Exception $e) {
+            $this->diagnostics->error('General','Не удалось получить или обработать конфигурацию.');
+            return array('graph'=>array(),'diagnostics'=>$this->diagnostics->toArray());
+        }
+        if (empty($config) || empty($config['enabled'])) {
+            $this->diagnostics->info('General', 'Микроразметка для ресурса отключена или не настроена.');
+            return array('graph' => array(), 'diagnostics' => $this->diagnostics->toArray());
+        }
+
+        $blocks = isset($config['blocks']) && is_array($config['blocks']) ? $config['blocks'] : array();
+        $graph = array();
+        foreach ($this->orderedBlockNames($blocks) as $blockName) {
+            if (empty($blocks[$blockName]['enabled'])) {
+                continue;
+            }
+            $block = $this->loadBlock($blockName);
+            if (!$block) {
+                $this->diagnostics->warning($blockName, 'Класс блока не найден.');
+                continue;
+            }
+            $nodes = $block->build($resource, $blocks[$blockName]);
+            foreach ($nodes as $node) {
+                if (!empty($node)) {
+                    $graph[] = $node;
+                }
+            }
+        }
+
+        return array('graph' => $this->appendGlobals($graph,$resource,$globalOverride), 'diagnostics' => $this->diagnostics->toArray());
+    }
+
+    private function appendGlobals(array $graph,$resource,?array $override)
+    {
+        if (!$graph || !(int)$resource->get('published') || $resource->get('deleted') || $resource->get('privateweb') || !$resource->checkPolicy('view')) return $graph;
+        $key=(string)$resource->get('context_key');
+        if ($key==='' || $key==='mgr') return $graph;
+        try {
+            // Overrides are accepted only in the authenticated manager preview path.
+            $preview=!empty($this->properties['managerPreview']) && $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');
+            $c=$override!==null&&$preview?SchemaStudioGlobalConfig::validate($override):SchemaStudioGlobalConfig::load($this->modx,$key);
+            if (!$c['enabled']) return $graph;
+            if (!SchemaStudioGlobalConfig::context($this->modx,$key)) return $graph;
+            $settings=[];foreach(['site_url','site_name','cultureKey'] as $setting)$settings[$setting]=SchemaStudioGlobalConfig::setting($this->modx,$key,$setting);
+            return (new SchemaStudioGlobalGraph($this->diagnostics))->enrich($graph,$c,$settings);
+        } catch (Throwable $e) {
+            $this->diagnostics->warning('Global','Глобальный профиль недоступен. Исходный граф сохранён.');
+            if(method_exists($this->modx,'log'))$this->modx->log(1,'[SchemaStudio] Global profile read/build failed.');
+            return $graph;
+        }
+    }
+
+    public function loadResourceConfig($resourceId)
+    {
+        $table = $this->modx->getOption('table_prefix') . 'schemastudio_resource_configs';
+
+        $sql = 'SELECT enabled, config_json FROM ' . $table . ' WHERE resource_id = ' . (int)$resourceId . ' LIMIT 1';
+        $stmt = $this->modx->query($sql);
+        if (!$stmt) {
+            throw new RuntimeException('Таблица конфигураций ресурсов недоступна.');
+        }
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return array();
+        }
+        $raw = $row['config_json'];
+        $config = is_string($raw) && strlen($raw)<=262144 ? json_decode($raw,true,32) : null;
+        if (!is_array($config)) {
+            throw new RuntimeException('Повреждённая конфигурация ресурса.');
+        }
+        $config['enabled'] = (bool)$row['enabled'] && (!isset($config['enabled']) || (bool)$config['enabled']);
+        return $config;
+    }
+
+    public function defaultConfig()
+    {
+        return array(
+            'version' => '1.0',
+            'enabled' => false,
+            'blocks' => array(
+                'WebPage' => array('enabled' => true, 'mainEntity' => 'ServicePage'),
+                'Breadcrumbs' => array('enabled' => true),
+                'ServicePage' => array(
+                    'enabled' => false,
+                    'nameField' => 'longtitle,pagetitle',
+                    'descriptionField' => 'description,introtext,content',
+                    'imageField' => '',
+                    'priceField' => '',
+                    'currency' => $this->modx->getOption('schemastudio.default_currency', null, 'RUB'),
+                ),
+                'RelatedServices' => array(
+                    'enabled' => false, 'ids' => '', 'parents' => '', 'showUnpublished' => false,
+                    'nameField' => 'longtitle,pagetitle', 'descriptionField' => 'description,introtext',
+                    'imageField' => '', 'priceField' => '', 'catalogName' => 'Связанные услуги',
+                    'currency' => $this->modx->getOption('schemastudio.default_currency', null, 'RUB'),
+                ),
+                'CompanyServices' => array(
+                    'enabled' => false, 'ids' => '', 'parents' => '', 'showUnpublished' => false,
+                    'nameField' => 'longtitle,pagetitle', 'descriptionField' => 'description,introtext',
+                    'imageField' => '', 'priceField' => '', 'catalogName' => 'Услуги компании',
+                    'currency' => $this->modx->getOption('schemastudio.default_currency', null, 'RUB'),
+                ),
+                'FAQPage' => array(
+                    'enabled' => false, 'ids' => '', 'parents' => '',
+                    'questionField' => 'pagetitle', 'answerField' => 'content,introtext,description',
+                ),
+            ),
+        );
+    }
+
+    protected function getOption($key, $default = null)
+    {
+        return isset($this->properties[$key]) ? $this->properties[$key] : $default;
+    }
+
+    protected function orderedBlockNames(array $blocks)
+    {
+        $defaultOrder = array('WebPage', 'Breadcrumbs', 'ServicePage', 'RelatedServices', 'CompanyServices', 'FAQPage');
+        $names = array();
+        foreach ($defaultOrder as $name) {
+            if (isset($blocks[$name])) {
+                $names[] = $name;
+            }
+        }
+        foreach ($blocks as $name => $cfg) {
+            if (!in_array($name, $names, true)) {
+                $names[] = $name;
+            }
+        }
+        return $names;
+    }
+
+    protected function loadBlock($name)
+    {
+        $map = array(
+            'WebPage' => array('file' => 'webpage.class.php', 'class' => 'SchemaStudioWebPageBlock'),
+            'Breadcrumbs' => array('file' => 'breadcrumbs.class.php', 'class' => 'SchemaStudioBreadcrumbsBlock'),
+            'ServicePage' => array('file' => 'servicepage.class.php', 'class' => 'SchemaStudioServicePageBlock'),
+            'RelatedServices' => array('file' => 'relatedservices.class.php', 'class' => 'SchemaStudioRelatedServicesBlock'),
+            'CompanyServices' => array('file' => 'companyservices.class.php', 'class' => 'SchemaStudioCompanyServicesBlock'),
+            'FAQPage' => array('file' => 'faqpage.class.php', 'class' => 'SchemaStudioFAQPageBlock'),
+        );
+        if (!isset($map[$name])) {
+            return null;
+        }
+        require_once $this->corePath . 'model/schemastudio/blocks/blockinterface.class.php';
+        require_once $this->corePath . 'model/schemastudio/blocks/baseblock.class.php';
+        if ($name === 'CompanyServices') require_once $this->corePath . 'model/schemastudio/blocks/relatedservices.class.php';
+        require_once $this->corePath . 'model/schemastudio/blocks/' . $map[$name]['file'];
+        if (!class_exists($map[$name]['class'])) {
+            return null;
+        }
+        $class = $map[$name]['class'];
+        return new $class($this->modx, $this->helper, $this->diagnostics);
+    }
+}

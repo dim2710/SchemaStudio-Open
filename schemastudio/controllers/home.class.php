@@ -1,0 +1,25 @@
+<?php
+
+// SchemaStudio: protect internal PHP files from direct HTTP access.
+if (PHP_SAPI !== 'cli' && (
+    !defined('MODX_CORE_PATH') ||
+    (isset($_SERVER['SCRIPT_FILENAME']) &&
+     realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__)
+)) {
+    http_response_code(403);
+    exit;
+}
+
+
+require_once dirname(__DIR__) . "/index.class.php";
+class SchemaStudioHomeManagerController extends SchemaStudioManagerController {
+    public function getPageTitle(){return 'SchemaStudio';}
+    public function loadCustomCssJs(){
+        $url=SchemaStudioModxCompat::assetsUrl($this->modx);
+        $this->addCss($url.'mgr/css/studio.css?v=0.2.6-pl8');
+        $this->addHtml('<script>window.SchemaStudioCMP='.json_encode(array('connector'=>$url.'connector.php','resource_id'=>isset($_GET['resource_id'])?(int)$_GET['resource_id']:0),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';</script>');
+        $this->addJavascript($url.'mgr/js/studio.js?v=0.2.6-pl8');
+    }
+    public function process(array $scriptProperties=array()){}
+    public function getTemplateFile(){return dirname(__DIR__).'/templates/home.tpl';}
+}

@@ -1,0 +1,203 @@
+<?php
+
+// SchemaStudio: protect internal PHP files from direct HTTP access.
+if (PHP_SAPI !== 'cli' && (
+    !defined('MODX_CORE_PATH') ||
+    (isset($_SERVER['SCRIPT_FILENAME']) &&
+     realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__)
+)) {
+    http_response_code(403);
+    exit;
+}
+
+
+class SchemaStudioResourceHelper
+{
+    /** @var modX */
+    protected $modx;
+
+    public function __construct(SchemaStudioModxBase $modx)
+    {
+        $this->modx = $modx;
+    }
+
+    public function getResource($id)
+    {
+        return $this->modx->getObject(SchemaStudioModxCompat::model('modResource'), array('id' => (int)$id, 'deleted' => 0));
+    }
+
+    public function makeUrl($resourceId)
+    {
+        return $this->modx->makeUrl((int)$resourceId, '', '', 'full');
+    }
+
+    public function siteUrl()
+    {
+        $url = $this->modx->getOption('site_url');
+        return rtrim($url, '/') . '/';
+    }
+
+    /** Shared policy for legacy and v2 public graphs. */
+    public function isPublic($resource, $context = null)
+    {
+        return $resource instanceof SchemaStudioResourceBase
+            && (int)$resource->get('id') > 0 && !(int)$resource->get('deleted')
+            && (int)$resource->get('published') && !$resource->get('privateweb')
+            && (string)$resource->get('context_key') !== '' && $resource->get('context_key') !== 'mgr'
+            && ($context === null || $resource->get('context_key') === $context)
+            && $resource->checkPolicy('view');
+    }
+
+    public function normalizeUrl($url)
+    {
+        if (!is_scalar($url) || strlen((string)$url) > 10000) return '';
+        $url = trim((string)$url);
+        if ($url === '') return '';
+        if (preg_match('~<img[^>]+src=["\']([^"\']+)["\']~i', $url, $m)) $url = $m[1];
+        $url = html_entity_decode($url, ENT_QUOTES, 'UTF-8');
+        if (preg_match('~^[a-z][a-z0-9+.-]*:~i', $url) && !preg_match('~^https?://~i', $url)) return '';
+        if (strpos($url, '//') === 0) $url = 'https:' . $url;
+        elseif (!preg_match('~^https?://~i', $url)) $url = rtrim($this->siteUrl(), '/') . '/' . ltrim($url, '/');
+        return SchemaStudioGlobalGraph::url($url) ?? '';
+    }
+
+    /** Read literal TV data only, never render a TV or evaluate a MODX binding.
+     * A TV must be assigned to this resource's actual template and accessible.
+     */
+    private $tvDefinitions = array();
+    private $tvAssignments = array();
+    public function tvValue(SchemaStudioResourceBase $resource, $name)
+    {
+        if (!is_string($name) || !preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D', $name)) return null;
+        if (!array_key_exists($name, $this->tvDefinitions)) {
+            $this->tvDefinitions[$name] = $this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVar'), array('name'=>$name));
+        }
+        $tv = $this->tvDefinitions[$name];
+        if (!$tv || !$tv->checkPolicy('view')) return null;
+        $tvId = (int)$tv->get('id');
+        $template = (int)$resource->get('template');
+        if ($tvId <= 0 || $template <= 0) return null;
+        $key = $template . ':' . $tvId;
+        if (!array_key_exists($key, $this->tvAssignments)) {
+            $this->tvAssignments[$key] = (bool)$this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVarTemplate'), array('tmplvarid'=>$tvId,'templateid'=>$template));
+        }
+        if (!$this->tvAssignments[$key]) return null;
+        $row = $this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVarResource'), array('tmplvarid'=>$tvId,'contentid'=>(int)$resource->get('id')));
+        $raw = $row ? $row->get('value') : $tv->get('default_text');
+        if (!is_scalar($raw) || strlen((string)$raw) > self::MAX_FAQ_BYTES) return null;
+        $raw = (string)$raw;
+        // Do not publish dynamic instructions or attempt to resolve them.
+        if (preg_match('//u', $raw)!==1 || preg_match('/^\s*@[a-z]/i', $raw) || strpos($raw, '[[')!==false) return null;
+        return $raw;
+    }
+
+    public function fieldValue(SchemaStudioResourceBase $resource, $fieldList, $fallback = '')
+    {
+        $fields = is_array($fieldList) ? $fieldList : explode(',', substr((string)$fieldList, 0, 4000));
+        $fields = array_slice($fields, 0, 20);
+        foreach ($fields as $field) {
+            if (!is_string($field)) continue;
+            $field = trim($field);
+            if ($field === '') {
+                continue;
+            }
+            $value = '';
+            if (strpos($field, 'tv:') === 0) {
+                $tvName = substr($field, 3);
+                if (!preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D', $tvName)) continue;
+                $value = $this->tvValue($resource, $tvName);
+            } else {
+                if (!in_array($field, SchemaStudioTemplateConfig::fields(), true)) continue;
+                $value = $resource->get($field);
+            }
+            $value = $this->cleanText($value);
+            if ($value !== '') {
+                return $value;
+            }
+        }
+        return $this->cleanText($fallback);
+    }
+
+    public function cleanText($value)
+    {
+        if (!is_scalar($value) || strlen((string)$value) > 65536 || preg_match('//u', (string)$value) !== 1) return '';
+        $value = html_entity_decode(strip_tags((string)$value), ENT_QUOTES, 'UTF-8');
+        $value = preg_replace('/\s+/u', ' ', $value);
+        return trim($value);
+    }
+
+    public function normalizePrice($value)
+    {
+        $value = $this->cleanText($value);
+        if ($value === '') {
+            return '';
+        }
+        $value = preg_replace('/(?:руб\.?|₽|\s)+/iu', '', $value);
+        $value = str_replace(',', '.', $value);
+        if (preg_match('/\d+(?:\.\d+)?/', $value, $m)) {
+            return $m[0];
+        }
+        return '';
+    }
+
+    const MAX_CANDIDATES = 200;
+    const MAX_ID_BYTES = 16384;
+    const MAX_FAQ_BYTES = 262144;
+
+    /** Query limit is applied before xPDO materializes objects. */
+    public function candidateResources(array $ids, array $parents, $context, &$truncated)
+    {
+        $limit = self::MAX_CANDIDATES;
+        $model = SchemaStudioModxCompat::model('modResource');
+        $out = array();
+        foreach ($ids as $id) {
+            if (count($out) >= $limit) { $truncated = true; break; }
+            $out[] = array($id, $this->modx->getObject($model, array('id'=>$id)));
+        }
+        foreach ($parents as $parent) {
+            $remaining = $limit - count($out);
+            if ($remaining <= 0) { $truncated = true; break; }
+            $q = $this->modx->newQuery($model, array('parent'=>$parent, 'context_key'=>$context));
+            $q->sortby('id','ASC');
+            $q->limit($remaining + 1);
+            foreach ($this->modx->getCollection($model,$q) as $item) {
+                if (count($out) >= $limit) { $truncated = true; break 2; }
+                $out[] = array((int)$item->get('id'),$item);
+            }
+        }
+        return $out;
+    }
+
+    public function getResourcesByConfig(array $config, SchemaStudioResourceBase $origin, $diagnostics)
+    {
+        $truncated = false;
+        $ids = $this->parseIds($config['ids'] ?? '', $truncated);
+        $parents = $this->parseIds($config['parents'] ?? '', $truncated);
+        $resources = array(); $seen = array(); $context = $origin->get('context_key');
+        foreach ($this->candidateResources($ids,$parents,$context,$truncated) as $candidate) {
+            list($id,$resource) = $candidate;
+            if ($id === (int)$origin->get('id') || isset($seen[$id]) || !$this->isPublic($resource,$context)) continue;
+            $resources[] = $resource; $seen[$id] = true;
+        }
+        if ($truncated) $diagnostics->warning('General','Список ограничен бюджетом 200 кандидатов; часть ресурсов не проверена.');
+        return $resources;
+    }
+
+    public function parseIds($value, &$truncated = false)
+    {
+        if (is_array($value)) $parts = $value;
+        elseif (is_scalar($value)) {
+            $value = (string)$value;
+            if (strlen($value) > self::MAX_ID_BYTES) { $truncated = true; return array(); }
+            $parts = preg_split('/[,\s]+/', $value, -1, PREG_SPLIT_NO_EMPTY);
+        } else return array();
+        $ids = array(); $scanned = 0;
+        foreach ($parts as $part) {
+            if (++$scanned > self::MAX_CANDIDATES) { $truncated = true; break; }
+            if (!is_int($part) && (!is_string($part) || !ctype_digit($part))) continue;
+            $id = (int)$part;
+            if ($id > 0) $ids[$id] = $id;
+        }
+        return array_values($ids);
+    }
+}

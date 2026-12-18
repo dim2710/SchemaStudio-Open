@@ -1,0 +1,94 @@
+<?php
+
+// SchemaStudio: protect internal PHP files from direct HTTP access.
+if (PHP_SAPI !== 'cli' && (
+    !defined('MODX_CORE_PATH') ||
+    (isset($_SERVER['SCRIPT_FILENAME']) &&
+     realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__)
+)) {
+    http_response_code(403);
+    exit;
+}
+
+
+/** Build v2 without mutating or implicitly filling legacy fields. */
+require_once dirname(__DIR__).'/runtime.class.php';
+
+class SchemaStudioTemplateGraph {
+    private $modx,$helper,$diagnostics,$preview,$values=array();
+    public function __construct($modx,$helper,$diagnostics,$preview=false){$this->modx=$modx;$this->helper=$helper;$this->diagnostics=$diagnostics;$this->preview=$preview;}
+    private function value($r,$p,$kind,&$reason=null){
+        $reason='empty';
+        if(empty($p['enabled']))return null;
+        switch($p['source']){case 'url':$v=$this->helper->makeUrl($r->get('id'));break;case 'field':$v=$r->get($p['value']);break;case 'tv':$v=$this->helper->tvValue($r,$p['value']);break;case 'manual':$v=$p['value'];break;default:return null;}
+        if(is_scalar($v)&&strlen((string)$v)>65536){$reason='invalid';return null;}if(!is_scalar($v)){if($v!==null)$reason='invalid';return null;}$v=trim((string)$v);if($v==='')return null;$reason='invalid';
+        if($kind==='url'){
+            $v=$this->helper->normalizeUrl($v);return $v!==''?$v:null;
+        }
+        $v=$this->helper->cleanText($v);if($v===''){$reason='empty';return null;}
+        if($kind==='price'){$v=preg_replace('/[\s\x{00a0}\x{202f}]/u','',$v);$v=preg_replace('/(?:руб\.?|₽|RUB)$/iu','',$v);$v=str_replace(',','.',$v);return preg_match('/^\d+(?:\.\d{1,2})?$/D',$v)?$v:null;}
+        if($kind==='currency')return SchemaStudioRuntime::normalizeCurrency($v);
+        if($kind==='date'){if(ctype_digit($v)&& (int)$v>0)return gmdate('c',(int)$v);if(!preg_match('/^\d{4}-\d{2}-\d{2}(?:[T ].*)?$/D',$v))return null;$ts=strtotime($v);return $ts!==false?date('c',$ts):null;}
+        return $v;
+    }
+    private function props($r,$b,$def,$name,$keys=null){$out=array();foreach($def['properties'] as $k=>$d){if($keys!==null&&!in_array($k,$keys,true))continue;if($k==='offers.priceCurrency'&&empty($b['properties']['offers.price']['enabled']))continue;$p=isset($b['properties'][$k])?$b['properties'][$k]:array();$v=$this->value($r,$p,$d['kind'],$reason);if(!empty($p['enabled'])){$this->values[$name][$k]=$v;}if($v===null){if(!empty($d['required']))$this->diagnostics->error($name,$k.': отсутствует обязательное значение.');elseif(!empty($p['enabled'])){if($reason==='invalid')$this->diagnostics->warning($name,$k.': значение не соответствует формату; свойство пропущено.',array('resource_id'=>(int)$r->get('id'),'property'=>$k));else $this->diagnostics->info($name,$k.': нет данных; свойство пропущено.',array('resource_id'=>(int)$r->get('id'),'property'=>$k));}}if($v!==null)$out[$k]=$v;}return $out;}
+    /** Keep source order; never include private, unpublished, deleted or cross-context entries. */
+    private function items($r,$list,$name){
+        $source=$list['source'];$ids=array();$parents=array();$truncated=false;
+        if($source==='children')$parents=array((int)$r->get('id'));
+        elseif($source==='tv')$ids=$this->helper->parseIds($this->helper->tvValue($r,$list['value']),$truncated);
+        elseif($source==='ids')$ids=$this->helper->parseIds($list['value'],$truncated);
+        elseif($source==='parents')$parents=$this->helper->parseIds($list['value'],$truncated);
+        $candidates=$this->helper->candidateResources($ids,$parents,$r->get('context_key'),$truncated);
+        if($truncated)$this->diagnostics->warning($name,'Список ограничен бюджетом 200 кандидатов; часть ресурсов не проверена.');
+        $out=array();$seen=array();$excluded=0;
+        foreach($candidates as $candidate){list($id,$item)=$candidate;$reason=null;
+            if(isset($seen[$id]))$reason='дубликат';
+            elseif(!$item)$reason='ресурс не найден';
+            elseif((int)$item->get('deleted'))$reason='удалён';
+            elseif(!(int)$item->get('published'))$reason='не опубликован';
+            elseif($item->get('privateweb')||!$item->checkPolicy('view'))$reason='нет публичного доступа';
+            elseif($id===(int)$r->get('id'))$reason='текущий ресурс';
+            elseif($item->get('context_key')!==$r->get('context_key'))$reason='другой контекст';
+            elseif(count($out)>=200)$reason='лимит 200 элементов';
+            $seen[$id]=true;
+            if($reason!==null){$excluded++;if($this->preview&&$excluded<=200)$this->diagnostics->info($name,'Ресурс #'.$id.' исключён: '.$reason.'.',array('resource_id'=>$id,'reason'=>$reason));continue;}
+            $out[]=$item;
+        }
+        $labels=array('children'=>'дочерние ресурсы','tv'=>'TV со списком ID','ids'=>'ID ресурсов','parents'=>'родительские разделы');
+        $this->diagnostics->info($name,'Источник: '.($labels[$source]??$source).($this->preview&&$list['value']!==''?' ('.$list['value'].')':'').'. Найдено: '.count($candidates).', доступно: '.count($out).', исключено: '.$excluded.'.',array('source'=>$source,'found'=>count($candidates),'accepted'=>count($out),'excluded'=>$excluded));
+        return $out;
+    }
+    private function service($r,$p){if(!isset($p['name']))return null;$node=array('@type'=>'Service','@id'=>$this->helper->makeUrl($r->get('id')).'#service');foreach($p as $k=>$v)if(strpos($k,'offers.')!==0&&$k!=='listName')$node[$k]=$v;if(isset($p['offers.price'],$p['offers.priceCurrency']))$node['offers']=array('@type'=>'Offer','price'=>$p['offers.price'],'priceCurrency'=>$p['offers.priceCurrency']);return $node;}
+    private function checkLinks($graph,$url){
+        $defined=array();$refs=array();
+        $walk=function($node)use(&$walk,&$defined,&$refs){if(!is_array($node))return;if(isset($node['@id'])&&is_string($node['@id'])){if(count($node)===1)$refs[]=$node['@id'];else $defined[$node['@id']]=true;}foreach($node as $value)if(is_array($value))$walk($value);};
+        $walk($graph);foreach(array_unique($refs) as $ref)if(strpos($ref,$url.'#')===0&&!isset($defined[$ref]))$this->diagnostics->warning('General','Ссылка на отсутствующую сущность: '.$ref);
+    }
+    public function build($r,$config){$graph=array();$config=SchemaStudioTemplateConfig::validate($config);if(!$config['enabled']){$this->diagnostics->info('General','Микроразметка отключена в конфигурации.');return array('graph'=>array(),'values'=>array());}$url=$this->helper->makeUrl($r->get('id'));$defs=SchemaStudioTemplateConfig::manifest();
+        foreach($config['blocks'] as $name=>$b){if(!$b['enabled']){$this->diagnostics->info($name,'Блок отключён.',array('status'=>'disabled'));continue;}$d=$defs[$name];$node=null;
+            foreach($d['properties'] as $key=>$property){
+                if(SchemaStudioTemplateConfig::restrictedManual($d,$b,$key)){
+                    $this->diagnostics->warning(
+                        $name,
+                        $property['label'].': устаревший ручной источник элемента списка. Замените источник в настройках.'
+                    );
+                }
+            }
+            if($name==='WebPage'||$name==='ServicePage'){$p=$this->props($r,$b,$d,$name);if($name==='WebPage'&&isset($p['name']))$node=array_merge(array('@type'=>'WebPage','@id'=>$url.'#webpage'),$p);if($name==='ServicePage'){$node=$this->service($r,$p);if(isset($p['offers.price'])&&!isset($p['offers.priceCurrency']))$this->diagnostics->warning($name,'Цена пропущена: отсутствует допустимая валюта.');}}
+            elseif($name==='Breadcrumbs'){$chain=array();$seen=array();$cur=$r;while($cur&&count($chain)<100){$id=(int)$cur->get('id');if(isset($seen[$id])){$chain=array();break;}$seen[$id]=true;if(!$this->helper->isPublic($cur,$r->get('context_key'))&&!($this->preview&&$id===(int)$r->get('id'))){$chain=array();break;}array_unshift($chain,$cur);$parent=(int)$cur->get('parent');if($parent<=0){$cur=null;break;}$cur=$this->helper->getResource($parent);if(!$cur){$chain=array();break;}}if($cur)$chain=array();$items=array();foreach($chain as $c){$p=$this->props($c,$b,$d,$name);if(!isset($p['name'],$p['item'])){$items=array();break;}$items[]=array('@type'=>'ListItem','position'=>count($items)+1,'name'=>$p['name'],'item'=>$p['item']);}if(count($items)<2)$this->diagnostics->warning($name,'Для цепочки нужно не менее двух корректных пунктов.');if(count($items)>=2)$node=array('@type'=>'BreadcrumbList','@id'=>$url.'#breadcrumbs','itemListElement'=>$items);}
+            elseif($name==='FAQPage'){$items=array();$list=$b['list'];if($list['source']==='migx'){$raw=$this->helper->tvValue($r,$list['value']);$rows=is_string($raw)&&strlen($raw)<=SchemaStudioResourceHelper::MAX_FAQ_BYTES&&substr(ltrim($raw),0,1)==='['?json_decode($raw,true,32):null;if(!is_array($rows)&&$raw!==null&&$raw!=='')$this->diagnostics->warning($name,'TV FAQ не содержит корректный JSON-массив.');$this->diagnostics->info($name,'Источник: JSON TV. Строк получено: '.(is_array($rows)?count($rows):0).'.',array('source'=>'migx','found'=>is_array($rows)?count($rows):0));if(is_array($rows)&&count($rows)>200)$this->diagnostics->warning($name,'FAQ ограничен 200 строками.');if(is_array($rows))foreach(array_slice($rows,0,200) as $row){if(!is_array($row))continue;$p=array();foreach(array('question','answer') as $k){if(!empty($b['properties'][$k]['enabled'])&&isset($row[$list[$k]])&&is_scalar($row[$list[$k]]))$p[$k]=$this->helper->cleanText($row[$list[$k]]);}if(isset($p['question'],$p['answer'])&&$p['question']!==''&&$p['answer']!=='')$items[]=$p;else $this->diagnostics->warning($name,'Строка FAQ пропущена: отсутствует обязательный вопрос или ответ.');}}else foreach($this->items($r,$list,$name) as $item)$items[]=$this->props($item,$b,$d,$name);$entities=array();$seen=array();foreach($items as $p){if(!isset($p['question'],$p['answer'])||isset($seen[$p['question']]))continue;$seen[$p['question']]=true;$entities[]=array('@type'=>'Question','name'=>$p['question'],'acceptedAnswer'=>array('@type'=>'Answer','text'=>$p['answer']));}if($entities)$node=array('@type'=>'FAQPage','@id'=>$url.'#faq','mainEntity'=>$entities);}
+            else{$p=$this->props($r,$b,$d,$name,array('listName'));$items=array();foreach($this->items($r,$b['list'],$name) as $item){$s=$this->service($item,$this->props($item,$b,$d,$name,array_diff(array_keys($d['properties']),array('listName'))));if(!$s){if($this->preview)$this->diagnostics->warning($name,'Ресурс #'.$item->get('id').' пропущен: нет названия.',array('resource_id'=>(int)$item->get('id')));continue;}if($name==='CompanyServices'){$offer=isset($s['offers'])?$s['offers']:array('@type'=>'Offer');unset($s['offers']);$offer['itemOffered']=$s;$items[]=$offer;}else $items[]=array('@type'=>'ListItem','position'=>count($items)+1,'item'=>$s);}if($items){$node=array('@type'=>$d['type'],'@id'=>$url.($name==='CompanyServices'?'#company-services':'#related-services'),'itemListElement'=>$items);if(isset($p['listName']))$node['name']=$p['listName'];}}
+            if($node){$graph[$name]=$node;$count=isset($node['itemListElement'])?count($node['itemListElement']):($name==='FAQPage'?count($node['mainEntity']):null);$this->diagnostics->success($name,'Блок сформирован.'.($count!==null?' Элементов: '.$count.'.':''),array('status'=>'generated','count'=>$count));}else $this->diagnostics->info($name,'Блок пропущен: недостаточно данных.',array('status'=>'skipped'));
+        }
+        if(isset($graph['WebPage'])){
+            $target=isset($config['mainEntity'])?$config['mainEntity']:'auto';if($target==='auto')$target='ServicePage';
+            if(isset($graph[$target]))$graph['WebPage']['mainEntity']=array('@id'=>$graph[$target]['@id']);
+            elseif(!in_array(isset($config['mainEntity'])?$config['mainEntity']:'auto',array('auto','none'),true))$this->diagnostics->warning('WebPage','Основная сущность не сформирована: ссылка пропущена.');
+            if(isset($graph['Breadcrumbs']))$graph['WebPage']['breadcrumb']=array('@id'=>$graph['Breadcrumbs']['@id']);
+        }
+        $this->checkLinks($graph,$url);
+        if(!$graph)$this->diagnostics->warning('General','Граф пуст: нет активных блоков с достаточными данными.');
+        return array('graph'=>array_values($graph),'values'=>$this->values);
+    }
+}

@@ -1,0 +1,48 @@
+<?php
+
+// SchemaStudio: protect internal PHP files from direct HTTP access.
+if (PHP_SAPI !== 'cli' && (
+    !defined('MODX_CORE_PATH') ||
+    (isset($_SERVER['SCRIPT_FILENAME']) &&
+     realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__)
+)) {
+    http_response_code(403);
+    exit;
+}
+
+
+/**
+ * SchemaStudio snippet
+ * Autonomous JSON-LD generator configured from the resource "Микроразметка" tab.
+ *
+ * @package schemastudio
+ */
+
+if (!$modx->getOption('schemastudio.enabled', null, false)) return '';
+if ($modx->getPlaceholder('schemastudio_graph_rendered') === '1') {
+    return '';
+}
+
+try {
+    require_once MODX_CORE_PATH.'components/schemastudio/compatibility.php';
+    $corePath = SchemaStudioModxCompat::corePath($modx);
+    $classFile = $corePath . 'model/schemastudio/schemastudio.class.php';
+    if (!is_file($classFile)) throw new RuntimeException('SchemaStudio class unavailable');
+    require_once $classFile;
+    $properties = is_array($scriptProperties) ? $scriptProperties : array();
+    // Manager preview is exclusively an administrative processor capability.
+    unset($properties['managerPreview']);
+    $schemaStudio = new SchemaStudio($modx, $properties);
+    $output = $schemaStudio->render();
+} catch (Throwable $e) {
+    $modx->log(1, '[SchemaStudio] Render failed.');
+    return '';
+}
+
+if (trim($output) === '') {
+    return '';
+}
+
+$modx->setPlaceholder('schemastudio_graph_rendered', '1');
+
+return "\n" . $output . "\n";
