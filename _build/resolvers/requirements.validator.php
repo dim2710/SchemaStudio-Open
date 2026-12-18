@@ -216,11 +216,11 @@ if ($ssInstalling) {
         foreach (['components', 'schemastudio'] as $part) {
             $next = $path . '/' . $part;
             if (!file_exists($next)) {
-                return is_writable($path) && is_executable($path) ? true : $reject($path);
+                return is_writable($path) && is_executable($path) && !(fileperms($path) & 0002) ? true : $reject($path);
             }
             $path = $next;
         }
-        if (!is_writable($path) || !is_executable($path)) {
+        if (!is_writable($path) || !is_executable($path) || (fileperms($path) & 0002)) {
             return $reject($path);
         }
         try {
@@ -230,7 +230,9 @@ if ($ssInstalling) {
             );
             foreach ($iterator as $entry) {
                 $name = $entry->getPathname();
-                if (is_link($name) || ($entry->isFile() && @lstat($name)['nlink'] !== 1) || !is_readable($name) || !is_writable($name)
+                $stat = @lstat($name);
+                if (!$stat || is_link($name) || ($entry->isFile() && $stat['nlink'] !== 1)
+                    || ($stat['mode'] & 0002) || !is_readable($name) || !is_writable($name)
                     || ($entry->isDir() && !is_executable($name))
                     || (!$entry->isDir() && !$entry->isFile())) {
                     return $reject($name);
