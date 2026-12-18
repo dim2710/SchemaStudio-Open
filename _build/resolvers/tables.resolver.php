@@ -3,7 +3,12 @@ $ssTransport=class_exists('xPDO\Transport\xPDOTransport')?'xPDO\Transport\xPDOTr
 if ($object->xpdo && isset($options[$ssTransport::PACKAGE_ACTION]) && in_array($options[$ssTransport::PACKAGE_ACTION],array($ssTransport::ACTION_INSTALL,$ssTransport::ACTION_UPGRADE),true)) {
     /** @var modX $modx */
     $modx =& $object->xpdo;
-    $table = $modx->getOption('table_prefix') . 'schemastudio_resource_configs';
+    $prefix = $modx->getOption('table_prefix');
+    if (!is_string($prefix) || !preg_match('/^[A-Za-z0-9_]*$/D', $prefix) || strlen($prefix) > 30) {
+        $modx->log(1, '[SchemaStudio] Unsupported database table prefix.');
+        return false;
+    }
+    $table = $prefix . 'schemastudio_resource_configs';
     $sql = "CREATE TABLE IF NOT EXISTS `" . $table . "` (
         `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
         `resource_id` int(10) unsigned NOT NULL DEFAULT '0',
