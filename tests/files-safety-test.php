@@ -39,6 +39,10 @@ class SSFilesModxMock {
         };
     }
 
+    function getOption($key, $options = [], $default = null) {
+        return $options[$key] ?? $this->settings[$key] ?? $default;
+    }
+
     function log($level, $message) {}
 
     function getVersionData() {
@@ -181,6 +185,11 @@ try {
         validateFixture() === true,
         'ordinary component directories accepted'
     );
+
+    link($sentinel, $assets.'/hardlink');
+    verifyFiles(validateFixture() === false, 'hardlink rejected on uninstall');
+    unlink($assets.'/hardlink');
+    verifyFiles(validateFixture(999) === false, 'unknown action rejected');
 
     if (extension_loaded('pdo_mysql')) {
         verifyFiles(
