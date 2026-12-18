@@ -1,0 +1,13 @@
+# Local environments and build outputs
+.env
+.env.*
+!.env.example
+*.transport.zip
+*.sql
+*.sql.gz
+*.log
+__pycache__/
+.pytest_cache/
+.DS_Store
+.idea/
+.vscode/
