@@ -48,9 +48,9 @@ class SchemaStudioResourceHelper
         // Preserve the legacy restriction only where the field exists.
         if (!SchemaStudioModxCompat::is3() && $resource->get('privateweb')) return false;
         try {
-            if (!$resource->checkPolicy('view')) return false;
+            if (!$resource->checkPolicy('load') || !$resource->checkPolicy('view')) return false;
             $ctx = $this->modx->getContext($key);
-            if (!$ctx) return false;
+            if (!$ctx || !$ctx->checkPolicy('load')) return false;
             return $this->anonymousAllows($ctx, $key, 'load')
                 && $this->anonymousAllows($resource, $key, 'load')
                 && $this->anonymousAllows($resource, $key, 'view');
@@ -59,23 +59,43 @@ class SchemaStudioResourceHelper
         }
     }
 
-    /** Evaluate anonymous grants in the explicit target context, without session changes. */
+    /**
+     * Read ACL rows explicitly: native findPolicy() conflates query failure and no ACL.
+     * Enforce configured restrictions conservatively even if ACL processing is disabled.
+     */
     private function anonymousAllows($object, $context, $permission)
     {
-        $policies = $object->findPolicy($context);
-        if (!is_array($policies)) return false;
-        if (!$policies) return true;
-        foreach ($policies as $targets) {
-            foreach ($targets as $grants) {
-                foreach ($grants as $grant) {
-                    if (!isset($grant['principal'], $grant['authority'], $grant['policy'])
-                        || (string)$grant['principal'] !== '0'
-                        || !is_numeric($grant['authority']) || (int)$grant['authority'] < 0
-                        || !is_array($grant['policy'])) continue;
-                    // Do not interpret missing or malformed policy data as a public grant.
-                    if (!empty($grant['policy'][$permission])) return true;
-                }
-            }
+        $m = $this->modx;
+        $policy = $m->getTableName(SchemaStudioModxCompat::model('modAccessPolicy'));
+        $principal = SchemaStudioModxCompat::model('modUserGroup');
+        if ($object instanceof SchemaStudioResourceBase) {
+            $access = $m->getTableName(SchemaStudioModxCompat::model('modAccessResourceGroup'));
+            $membership = $m->getTableName(SchemaStudioModxCompat::model('modResourceGroupResource'));
+            $sql = "SELECT A.principal,A.authority,P.data FROM {$access} A
+                JOIN {$membership} R ON R.document_group=A.target
+                LEFT JOIN {$policy} P ON P.id=A.policy
+                WHERE R.document=:target AND A.principal_class=:principal
+                AND (A.context_key=:context OR A.context_key IS NULL OR A.context_key='')";
+            $params = array(':target'=>(int)$object->get('id'), ':principal'=>$principal, ':context'=>$context);
+        } else {
+            $access = $m->getTableName(SchemaStudioModxCompat::model('modAccessContext'));
+            $sql = "SELECT A.principal,A.authority,P.data FROM {$access} A
+                LEFT JOIN {$policy} P ON P.id=A.policy
+                WHERE A.target=:target AND A.principal_class=:principal";
+            $params = array(':target'=>$context, ':principal'=>$principal);
+        }
+        $stmt = $m->prepare($sql);
+        if (!$stmt || !$stmt->execute($params)) return false;
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        if (!is_array($rows) || $stmt->errorCode() !== '00000') return false;
+        if (!$rows) return true;
+        foreach ($rows as $grant) {
+            if ((string)$grant['principal'] !== '0'
+                || !is_numeric($grant['authority']) || (int)$grant['authority'] < 0
+                || !is_string($grant['data'])) continue;
+            $data = json_decode($grant['data'], true);
+            if (is_array($data) && isset($data[$permission])
+                && in_array($data[$permission], array(true, 1, '1'), true)) return true;
         }
         return false;
     }
