@@ -54,17 +54,10 @@ function start(){
  if(migx){source.textContent='Ключ JSON';append(val,input(b.list[key]||key,function(v){b.list[key]=v;mark(false);},off));}
  else {var names={field:'Поле ресурса',tv:'TV-параметр',manual:'Ручное значение',url:'Автоматический URL'};var sources=def.sources.slice();
  
- if(def.manualScope==='individual'){
-     sources=sources.filter(function(x){return x!=='manual'||p.source==='manual';});
-     if(p.source==='manual'){
-         names.manual='Ручное значение (устаревшее)';
-         append(name,el('small','ss-required','Замените источник на индивидуальный.'));
-     }
- }
  append(source,select(sources.map(function(x){return {label:names[x],value:x};}),p.source,function(v){p.source=v;p.value=v==='field'&&key!=='offers.priceCurrency'?'pagetitle':'';mark();},off));
  if(p.source==='field')append(val,select([{label:'— Выберите поле —',value:''}].concat(S.fields.map(function(x){return {label:(S.fieldLabels[x]?S.fieldLabels[x]+' ('+x+')':x),value:x};})),p.value,function(v){p.value=v;mark();},off));
  else if(p.source==='tv')append(val,tvSelect(p.value,function(v){p.value=v;mark();},off,blockDef.list!==false&&key!=='listName'));
- else if(p.source==='manual')append(val,input(p.value,function(v){p.value=v;mark(false);},off||def.manualScope==='individual','Укажите значение'));
+ else if(p.source==='manual')append(val,input(p.value,function(v){p.value=v;mark(false);},off,'Укажите значение'));
  else val.textContent='URL ресурса';}
  if(off)result.textContent='Не выводится';else if(S.preview){if(blockDef.list&&key!=='listName')result.textContent='См. итоговый граф';else{var vs=S.preview.values||{},v=vs[S.block]&&vs[S.block][key];result.textContent=v===undefined||v===null?'Нет данных':String(v);}}else result.textContent='После проверки';if(required&&(!p.enabled||(S.preview&&result.textContent==='Нет данных')))result.classList.add('ss-required');
  return append(tr,append(el('td'),check('',p.enabled&&!currencyOff,function(v){p.enabled=v;if(key==='offers.price'&&b.properties['offers.priceCurrency'])b.properties['offers.priceCurrency'].enabled=v;mark();},!b.enabled||currencyOff||(required&&p.enabled))),name,source,val,result);
