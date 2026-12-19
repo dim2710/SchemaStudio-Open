@@ -30,8 +30,9 @@ class SchemaStudioTemplateConfig
     public static function manifest($currency = 'RUB') {
         $currency=SchemaStudioRuntime::normalizeCurrency($currency)??'';
         $p = function($l,$t,$s='',$v='',$r=false){return self::prop($l,$t,$s,$v,$r);};
-        $service = array('name'=>$p('Название','text','field','pagetitle',true),'description'=>$p('Описание','text','field','description'),'image'=>$p('Изображение','url'),'url'=>$p('URL','url','url',''),'serviceType'=>$p('Вид услуги','text'),'category'=>$p('Категория','text'),'areaServed'=>$p('География','text'),'offers.price'=>$p('Цена (фиксированная)','price'),'offers.priceCurrency'=>$p('Валюта ISO 4217','currency','manual',$currency));
-        $service['offers.priceCurrency']['requiredWhen']='offers.price';
+        $service = array('name'=>$p('Название','text','field','pagetitle',true),'description'=>$p('Описание','text','field','description'),'image'=>$p('Изображение','url'),'url'=>$p('URL','url','url',''),'serviceType'=>$p('Вид услуги','text'),'category'=>$p('Категория','text'),'areaServed'=>$p('География','text'),'offers.price'=>$p('Цена','price'),'offers.priceCurrency'=>$p('Валюта ISO 4217','currency','manual',$currency));
+        $service['offers.unitCode']=$p('Единица расчёта','text');
+        $service['offers.quantity']=$p('Количество единиц','text');
         $manifest = array(
             'WebPage'=>array('label'=>'Веб-страница','type'=>'WebPage','list'=>false,'properties'=>array('name'=>$p('Название','text','field','pagetitle',true),'description'=>$p('Описание','text','field','description'),'url'=>$p('URL','url','url',''),'inLanguage'=>$p('Язык','text'),'primaryImageOfPage'=>$p('Изображение','url'),'datePublished'=>$p('Дата публикации','date'),'dateModified'=>$p('Дата изменения','date'))),
             'Breadcrumbs'=>array('label'=>'Хлебные крошки','type'=>'BreadcrumbList','list'=>'tree','properties'=>array('name'=>$p('Название пункта','text','field','pagetitle',true),'item'=>$p('URL пункта','url','url','',true))),
@@ -80,7 +81,7 @@ class SchemaStudioTemplateConfig
             foreach($b['properties'] as $key=>$v){
                 if(!isset($def['properties'][$key]) || !is_array($v) || !isset($v['enabled'],$v['source'],$v['value']) || !is_bool($v['enabled']) || !is_string($v['source']) || !is_string($v['value']) || strlen($v['value'])>10000 || !in_array($v['source'],$def['properties'][$key]['sources'],true)) throw new InvalidArgumentException('Некорректный источник: '.$name.'.'.$key);
                 if($strict)self::assertKeys($v,['enabled','source','value']);
-                if($key==='offers.priceCurrency' && empty($b['properties']['offers.price']['enabled']))$v['enabled']=false;
+                if(in_array($key,array('offers.priceCurrency','offers.unitCode','offers.quantity'),true) && empty($b['properties']['offers.price']['enabled']))$v['enabled']=false;
                 if($v['enabled'] && $v['source']==='field' && !in_array($v['value'],self::fields(),true)) throw new InvalidArgumentException('Недопустимое поле MODX.');
                 if($v['enabled'] && $v['source']==='tv' && !preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D',$v['value'])) throw new InvalidArgumentException('Укажите имя TV.');
                 $block['properties'][$key]=array('enabled'=>$v['enabled'],'source'=>$v['source'],'value'=>$v['value']);
