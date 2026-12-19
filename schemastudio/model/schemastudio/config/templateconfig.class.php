@@ -51,7 +51,7 @@ class SchemaStudioTemplateConfig
         foreach(array('Breadcrumbs','FAQPage','RelatedServices','CompanyServices') as $block){
             foreach($manifest[$block]['properties'] as $key=>&$property){
                 if($key==='listName')continue;
-                $property['manualScope']='individual';
+                $property['sources']=array_values(array_diff($property['sources'],array('manual')));
                 if($property['default']['source']==='manual'){
                     $property['default']['source']='field';
                     $property['default']['value']='';
@@ -61,12 +61,6 @@ class SchemaStudioTemplateConfig
             unset($property);
         }
         return $manifest;
-    }
-    public static function restrictedManual($def,$block,$key){
-        if(($block['list']['source']??'')==='migx')return false;
-        return ($def['properties'][$key]['manualScope']??'')==='individual'
-            && !empty($block['properties'][$key]['enabled'])
-            && ($block['properties'][$key]['source']??'')==='manual';
     }
     public static function emptyConfig(){return array('version'=>'2.0','enabled'=>false,'blocks'=>array());}
     private static function assertKeys(array $object,array $allowed) {
@@ -102,17 +96,6 @@ class SchemaStudioTemplateConfig
                     foreach(array('question','answer') as $k){$v=isset($list[$k])?$list[$k]:$k;if(!is_string($v)||!preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D',$v))throw new InvalidArgumentException('Некорректный ключ MIGX.');$block['list'][$k]=$v;}
                 }
             }
-            if($strict && $out['enabled'] && $block['enabled']){
-                foreach($block['properties'] as $key=>$setting){
-                    if(self::restrictedManual($def,$block,$key)){
-                        throw new InvalidArgumentException(
-                            $def['label'].' — '.$def['properties'][$key]['label'].
-                            ': выберите индивидуальный источник элемента списка.'
-                        );
-                    }
-                }
-            }
-            // Existing stored configurations are accepted at runtime. Strict checks apply to new saves/preview.
             if($strict && $out['enabled'] && $block['enabled']){
                 foreach($def['properties'] as $key=>$property){
                     $required=!empty($property['required']) || (!empty($property['requiredWhen']) && !empty($block['properties'][$property['requiredWhen']]['enabled']));
