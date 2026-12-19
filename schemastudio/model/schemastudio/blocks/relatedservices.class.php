@@ -52,9 +52,9 @@ class SchemaStudioRelatedServicesBlock extends SchemaStudioBaseBlock
                 $service['image'] = $image;
             }
             $priceRaw = $this->helper->fieldValue($serviceResource, $config['priceField'] ?? '');
-            $currency = $config['currency'] ?? '';
-            if ($currency === '') $currency = (string)$this->modx->getOption('schemastudio.default_currency', null, 'RUB');
-            $offer = SchemaStudioPrice::offer((string)$priceRaw, $currency);
+            // DEC-023: legacy list-wide manual/default currency is not an item source.
+            $currency = $this->helper->fieldValue($serviceResource, $config['currencyField'] ?? '');
+            $offer = SchemaStudioPrice::offer($priceRaw, $currency);
             if ($offer !== null) {
                 $service['offers'] = $offer + array('availability'=>'https://schema.org/InStock','url'=>$serviceUrl);
             } elseif ($priceRaw !== '') {

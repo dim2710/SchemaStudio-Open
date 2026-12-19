@@ -60,8 +60,8 @@ class SchemaStudioServicePageBlock extends SchemaStudioBaseBlock
             $priceRaw = $this->helper->fieldValue($resource, isset($config['priceField']) ? $config['priceField'] : '');
         }
         $currency = $config['currency'] ?? '';
-        if ($currency === '') $currency = (string)$this->modx->getOption('schemastudio.default_currency', null, 'RUB');
-        $offer = SchemaStudioPrice::offer((string)$priceRaw, $currency);
+        $fallback = (string)$this->modx->getOption('schemastudio.default_currency', null, 'RUB');
+        $offer = SchemaStudioPrice::offer($priceRaw, $currency, '', '', $fallback);
         if ($offer !== null) {
             $node['offers'] = $offer + array('availability'=>'https://schema.org/InStock','url'=>$url);
         } elseif ($priceRaw !== '') {

@@ -38,16 +38,30 @@ final class SchemaStudioPrice {
         if(strlen($v)>18 || ($quantity && (float)$v<=0)) return null;
         return $v;
     }
+    public static function quantity($v) {
+        $v=self::clean($v);
+        if($v===null)return null;
+        $v=self::decimal($v,true);
+        // Bound JSON numeric precision; compare normalized decimals before conversion.
+        if($v===null || strlen(str_replace('.','',ltrim($v,'0')))>15)return null;
+        $parts=explode('.',$v,2); $whole=ltrim($parts[0],'0');
+        $fraction=isset($parts[1])?rtrim($parts[1],'0'):'';
+        return ($whole===''?'0':$whole).($fraction===''?'':'.'.$fraction);
+    }
     /** Returns null on malformed or conflicting data. Empty optional values are absent. */
-    public static function offer($raw,$currency='',$unit='',$quantity='') {
+    public static function offer($raw,$currency='',$unit='',$quantity='',$fallbackCurrency='') {
         $raw=self::clean($raw); $currency=self::clean($currency);
         $unit=self::clean($unit); $quantity=self::clean($quantity);
         if(in_array(null,[$raw,$currency,$unit,$quantity],true)) return null;
         if(!preg_match('/\A(\d+(?: \d{3})*(?:[.,]\d{1,2})?)\s*(.*?)\z/u',$raw,$m)) return null;
         $price=self::decimal($m[1]); if($price===null)return null;
-        $tail=$m[2]; $inlineCurrency=''; $inlineUnit=''; $inlineQty='';
+        $tail=$m[2];
+        if(preg_match('~\Aза\s+~iu',$tail))$tail='/'.preg_replace('~\Aза\s+~iu','',$tail);
+        $inlineCurrency=''; $inlineUnit=''; $inlineQty='';
         if(preg_match('~\A(.*?)\s*(?:/|\s+за\s+)\s*(.+)\z~iu',$tail,$parts)){
             $inlineCurrency=trim($parts[1]); $inlineUnit=trim($parts[2]);
+            // Explicit homogeneous set of N pieces, not an unspecified mixed kit.
+            if(preg_match('~\Aкомплект\s+из\s+(\d+)\s+(шт\.?|штук)\z~iu',$inlineUnit,$kit))$inlineUnit=$kit[1].' шт.';
             if(preg_match('/\A(\d+(?:[.,]\d{1,2})?)\s+(.+)\z/u',$inlineUnit,$q)){
                 $inlineQty=$q[1]; $inlineUnit=$q[2];
             }
@@ -55,13 +69,14 @@ final class SchemaStudioPrice {
         $c=$currency===''?null:SchemaStudioRuntime::normalizeCurrency($currency);
         $ic=$inlineCurrency===''?null:SchemaStudioRuntime::normalizeCurrency($inlineCurrency);
         if(($currency!==''&&$c===null)||($inlineCurrency!==''&&$ic===null)||($c!==null&&$ic!==null&&$c!==$ic))return null;
-        $c=$c??$ic; if($c===null)return null;
+        $c=$c??$ic; if($c===null&&$fallbackCurrency!=='')$c=SchemaStudioRuntime::normalizeCurrency($fallbackCurrency);
+        if($c===null)return null;
         $u=$unit===''?null:self::unit($unit); $iu=$inlineUnit===''?null:self::unit($inlineUnit);
         if(($unit!==''&&$u===null)||($inlineUnit!==''&&$iu===null)||($u!==null&&$iu!==null&&$u!==$iu))return null;
         $u=$u??$iu;
-        $q=$quantity===''?null:self::decimal($quantity,true);
-        $iq=$inlineQty===''?null:self::decimal($inlineQty,true);
-        if(($quantity!==''&&$q===null)||($inlineQty!==''&&$iq===null)||($q!==null&&$iq!==null&&(float)$q!==(float)$iq))return null;
+        $q=$quantity===''?null:self::quantity($quantity);
+        $iq=$inlineQty===''?null:self::quantity($inlineQty);
+        if(($quantity!==''&&$q===null)||($inlineQty!==''&&$iq===null)||($q!==null&&$iq!==null&&$q!==$iq))return null;
         $q=$q??$iq;
         if($u===null) return $q===null?['@type'=>'Offer','price'=>$price,'priceCurrency'=>$c]:null;
         return ['@type'=>'Offer','priceSpecification'=>['@type'=>'UnitPriceSpecification','price'=>$price,'priceCurrency'=>$c,
