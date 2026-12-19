@@ -1,0 +1,70 @@
+<?php
+if (PHP_SAPI !== 'cli' && (!defined('MODX_CORE_PATH') ||
+    (isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__))) {
+    http_response_code(403); exit;
+}
+require_once __DIR__.'/runtime.class.php';
+
+/** Deterministic tariff parser. No MODX dependencies. */
+final class SchemaStudioPrice {
+    private static function clean($v) {
+        if (!is_string($v) || strlen($v)>256 || preg_match('//u',$v)!==1 ||
+            preg_match('/[\x00-\x1f\x7f]/',$v)) return null;
+        return trim(preg_replace('/\p{Z}+/u',' ',$v));
+    }
+    public static function unit($v) {
+        $v=self::clean($v);
+        if ($v===null || $v==='') return null;
+        $units=[
+            'H87'=>'шт\.?|штука|штуки|штук',
+            'MTR'=>'м|метр(?:а|ов)?|пог\.?\s*м\.?|п\.?\s*м\.?|погонный метр',
+            'MTK'=>'м[²2]|кв\.?\s*м\.?|квадратный метр',
+            'MTQ'=>'м[³3]|куб\.?\s*м\.?|кубический метр',
+            'CMT'=>'см|сантиметр', 'MMT'=>'мм|миллиметр',
+            'KGM'=>'кг|килограмм', 'GRM'=>'г|гр\.?|грамм',
+            'TNE'=>'т|тонна', 'LTR'=>'л|литр',
+            'HUR'=>'ч\.?|час', 'MIN'=>'мин\.?|минута',
+            'DAY'=>'сутки|день', 'MON'=>'мес\.?|месяц',
+            'SET'=>'компл\.?|комплект', 'XPK'=>'уп\.?|упаковка', 'PR'=>'пара'
+        ];
+        foreach($units as $code=>$pattern) {
+            if(strcasecmp($v,$code)===0 || preg_match('~\A(?:'.$pattern.')\z~iu',$v)) return $code;
+        }
+        return null;
+    }
+    private static function decimal($v,$quantity=false) {
+        if (!preg_match('/\A(?:\d+|\d{1,3}(?: \d{3})+)(?:[.,]\d{1,2})?\z/u',$v)) return null;
+        $v=str_replace([' ', ','],['','.'],$v);
+        if(strlen($v)>18 || ($quantity && (float)$v<=0)) return null;
+        return $v;
+    }
+    /** Returns null on malformed or conflicting data. Empty optional values are absent. */
+    public static function offer($raw,$currency='',$unit='',$quantity='') {
+        $raw=self::clean($raw); $currency=self::clean($currency);
+        $unit=self::clean($unit); $quantity=self::clean($quantity);
+        if(in_array(null,[$raw,$currency,$unit,$quantity],true)) return null;
+        if(!preg_match('/\A(\d+(?: \d{3})*(?:[.,]\d{1,2})?)\s*(.*?)\z/u',$raw,$m)) return null;
+        $price=self::decimal($m[1]); if($price===null)return null;
+        $tail=$m[2]; $inlineCurrency=''; $inlineUnit=''; $inlineQty='';
+        if(preg_match('~\A(.*?)\s*(?:/|\s+за\s+)\s*(.+)\z~iu',$tail,$parts)){
+            $inlineCurrency=trim($parts[1]); $inlineUnit=trim($parts[2]);
+            if(preg_match('/\A(\d+(?:[.,]\d{1,2})?)\s+(.+)\z/u',$inlineUnit,$q)){
+                $inlineQty=$q[1]; $inlineUnit=$q[2];
+            }
+        } else $inlineCurrency=$tail;
+        $c=$currency===''?null:SchemaStudioRuntime::normalizeCurrency($currency);
+        $ic=$inlineCurrency===''?null:SchemaStudioRuntime::normalizeCurrency($inlineCurrency);
+        if(($currency!==''&&$c===null)||($inlineCurrency!==''&&$ic===null)||($c!==null&&$ic!==null&&$c!==$ic))return null;
+        $c=$c??$ic; if($c===null)return null;
+        $u=$unit===''?null:self::unit($unit); $iu=$inlineUnit===''?null:self::unit($inlineUnit);
+        if(($unit!==''&&$u===null)||($inlineUnit!==''&&$iu===null)||($u!==null&&$iu!==null&&$u!==$iu))return null;
+        $u=$u??$iu;
+        $q=$quantity===''?null:self::decimal($quantity,true);
+        $iq=$inlineQty===''?null:self::decimal($inlineQty,true);
+        if(($quantity!==''&&$q===null)||($inlineQty!==''&&$iq===null)||($q!==null&&$iq!==null&&(float)$q!==(float)$iq))return null;
+        $q=$q??$iq;
+        if($u===null) return $q===null?['@type'=>'Offer','price'=>$price,'priceCurrency'=>$c]:null;
+        return ['@type'=>'Offer','priceSpecification'=>['@type'=>'UnitPriceSpecification','price'=>$price,'priceCurrency'=>$c,
+            'referenceQuantity'=>['@type'=>'QuantitativeValue','value'=>(float)($q??'1'),'unitCode'=>$u]]];
+    }
+}
