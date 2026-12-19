@@ -1,0 +1,37 @@
+<?php
+require_once __DIR__.'/../schemastudio/model/schemastudio/price.class.php';
+$cases=[
+ ['1500','RUB','','','1500','RUB',null,null],
+ ['0','руб.','','','0','RUB',null,null],
+ ['1 500 руб./м²','','','','1500','RUB','MTK',1],
+ ['2500 руб. за куб. м','','','','2500','RUB','MTQ',1],
+ ['500 руб./пог. м','','','','500','RUB','MTR',1],
+ ['3000 руб. за 10 шт.','','','','3000','RUB','H87',10],
+ ['1 250,50 руб./кг','','','','1250.50','RUB','KGM',1],
+ ['120','EUR','MTQ','2','120','EUR','MTQ',2],
+ ['от 1500 руб.','','','',null],
+ ['1500–2500 руб.','','','',null],
+ ['По запросу','','','',null],
+ ['1500 руб./м²','USD','','',null],
+ ['1500 руб./м²','','MTQ','',null],
+ ['3000 руб. за 10 шт.','','','2',null],
+ ['1500','RUB','unknown','',null],
+ ['1500','RUB','MTK','0',null],
+ ['1500','RUB','','2',null],
+ ['1500 $','','','',null],
+ ['1 50','RUB','','',null],
+];
+$failed=0;
+foreach($cases as $i=>$c){
+ $actual=SchemaStudioPrice::offer($c[0],$c[1],$c[2],$c[3]);
+ if($c[4]===null)$ok=$actual===null;
+ else {
+  $p=$actual['priceSpecification']??$actual;
+  $ok=($p['price']??null)===$c[4] && ($p['priceCurrency']??null)===$c[5] &&
+   ($p['referenceQuantity']['unitCode']??null)===$c[6] &&
+   ($c[7]===null?!isset($p['referenceQuantity']):($p['referenceQuantity']['value']??null)===(float)$c[7]);
+ }
+ echo ($ok?'PASS':'FAIL').' '.($i+1).PHP_EOL;
+ if(!$ok)$failed++;
+}
+exit($failed?1:0);
