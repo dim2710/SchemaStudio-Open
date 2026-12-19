@@ -75,7 +75,7 @@ final class SchemaStudioPrice {
         if(($unit!==''&&$u===null)||($inlineUnit!==''&&$iu===null)||($u!==null&&$iu!==null&&$u!==$iu))return null;
         $u=$u??$iu;
         $q=$quantity===''?null:self::quantity($quantity);
-        $iq=$inlineQty===''?null:self::quantity($inlineQty);
+        $iq=$inlineQty===''?($inlineUnit!==''?'1':null):self::quantity($inlineQty);
         if(($quantity!==''&&$q===null)||($inlineQty!==''&&$iq===null)||($q!==null&&$iq!==null&&$q!==$iq))return null;
         return ['price'=>$price,'currency'=>$c,'unit'=>$u,'quantity'=>$q??$iq];
     }

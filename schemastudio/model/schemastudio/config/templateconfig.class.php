@@ -87,7 +87,7 @@ class SchemaStudioTemplateConfig
                 if($strict && $out['enabled'] && $block['enabled'] && $v['enabled'] && $v['source']==='manual' && strpos($key,'offers.')===0){
                     $value=$v['value']; $valid=true;
                     if($key==='offers.price')$valid=SchemaStudioPrice::components($value)!==null;
-                    elseif($key==='offers.priceCurrency')$valid=SchemaStudioPrice::components('0',$value)!==null;
+                    elseif($key==='offers.priceCurrency'){$parsed=SchemaStudioPrice::components('0',$value);$valid=$parsed!==null&&$parsed['currency']!==null;}
                     elseif($key==='offers.unitCode')$valid=SchemaStudioPrice::unit($value)!==null;
                     elseif($key==='offers.quantity')$valid=SchemaStudioPrice::quantity($value)!==null;
                     if(!$valid)throw new InvalidArgumentException('Некорректное ручное значение цены, валюты, единицы или количества: '.$key);

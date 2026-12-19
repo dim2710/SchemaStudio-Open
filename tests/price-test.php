@@ -40,6 +40,9 @@ $cases=[
  [false,'RUB','','',null],
  ['١٥٠٠','RUB','','',null],
  ['1500','RUB','MTK','١',null],
+ ['1500 руб./м²','','','2',null],
+ ['1500 руб./м²','','','1.00','1500','RUB','MTK',1],
+ ['1500 руб./2 м²','','','2','1500','RUB','MTK',2],
 ];
 $failed=0;
 foreach($cases as $i=>$c){
@@ -54,4 +57,11 @@ foreach($cases as $i=>$c){
  echo ($ok?'PASS':'FAIL').' '.($i+1).PHP_EOL;
  if(!$ok)$failed++;
 }
+$extra=[
+ [SchemaStudioPrice::offer('100 EUR','','','','RUB')['priceCurrency']??null,'EUR'],
+ [SchemaStudioPrice::offer('100','','','','RUB')['priceCurrency']??null,'RUB'],
+ [SchemaStudioPrice::offer('100 EUR','RUB','','','RUB'),null],
+ [SchemaStudioPrice::offer('100','XXX','','','RUB'),null],
+];
+foreach($extra as $j=>$pair){$ok=$pair[0]===$pair[1];echo ($ok?'PASS':'FAIL').' fallback '.($j+1).PHP_EOL;if(!$ok)$failed++;}
 exit($failed?1:0);
