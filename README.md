@@ -4,7 +4,7 @@ Structured data and JSON-LD management for MODX Revolution.
 
 [Русская документация](README.ru.md)
 
-**Experimental — not recommended for production.** This repository is being prepared for public testing. The current development baseline is 0.2.6-pl8. MODX 2/3 support is a project goal, not a claim of full compatibility across versions.
+**Experimental — not recommended for production.** This repository is being prepared for public testing. The current development candidate is 0.2.6-pl11 (not released). MODX 2/3 support is a project goal, not a claim of full compatibility across versions.
 
 ## Features
 

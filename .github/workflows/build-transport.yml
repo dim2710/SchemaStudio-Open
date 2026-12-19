@@ -58,7 +58,7 @@ jobs:
         run: |
           php build_schemastudio.php
           mkdir -p dist
-          cp "$SCHEMASTUDIO_MODX_ROOT/core/packages/schemastudio-0.2.6-pl9.transport.zip" dist/
+          cp "$SCHEMASTUDIO_MODX_ROOT/core/packages/schemastudio-0.2.6-pl11.transport.zip" dist/
           unzip -t dist/*.transport.zip
           python3 - <<'PY'
           import zipfile, pathlib
@@ -74,7 +74,7 @@ jobs:
           (cd dist && sha256sum *.transport.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: schemastudio-0.2.6-pl9-private-qa
+          name: schemastudio-0.2.6-pl11-private-qa
           path: dist/
           if-no-files-found: error
           retention-days: 7

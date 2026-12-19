@@ -33,7 +33,7 @@ final class SchemaStudioPrice {
         return null;
     }
     private static function decimal($v,$quantity=false) {
-        if (!preg_match('/\A(?:\d+|\d{1,3}(?: \d{3})+)(?:[.,]\d{1,2})?\z/u',$v)) return null;
+        if (!preg_match('/\A(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:[.,][0-9]{1,2})?\z/u',$v)) return null;
         $v=str_replace([' ', ','],['','.'],$v);
         if(strlen($v)>18 || ($quantity && (float)$v<=0)) return null;
         return $v;
@@ -48,12 +48,13 @@ final class SchemaStudioPrice {
         $fraction=isset($parts[1])?rtrim($parts[1],'0'):'';
         return ($whole===''?'0':$whole).($fraction===''?'':'.'.$fraction);
     }
-    /** Returns null on malformed or conflicting data. Empty optional values are absent. */
-    public static function offer($raw,$currency='',$unit='',$quantity='',$fallbackCurrency='') {
+    /** Parsed values, possibly incomplete until resource sources are resolved. */
+    public static function components($raw,$currency='',$unit='',$quantity='') {
+        if(is_int($raw)||(is_float($raw)&&is_finite($raw)))$raw=(string)$raw;
         $raw=self::clean($raw); $currency=self::clean($currency);
         $unit=self::clean($unit); $quantity=self::clean($quantity);
         if(in_array(null,[$raw,$currency,$unit,$quantity],true)) return null;
-        if(!preg_match('/\A(\d+(?: \d{3})*(?:[.,]\d{1,2})?)\s*(.*?)\z/u',$raw,$m)) return null;
+        if(!preg_match('/\A([0-9]+(?: [0-9]{3})*(?:[.,][0-9]{1,2})?)\s*(.*?)\z/u',$raw,$m)) return null;
         $price=self::decimal($m[1]); if($price===null)return null;
         $tail=$m[2];
         if(preg_match('~\Aза\s+~iu',$tail))$tail='/'.preg_replace('~\Aза\s+~iu','',$tail);
@@ -61,23 +62,30 @@ final class SchemaStudioPrice {
         if(preg_match('~\A(.*?)\s*(?:/|\s+за\s+)\s*(.+)\z~iu',$tail,$parts)){
             $inlineCurrency=trim($parts[1]); $inlineUnit=trim($parts[2]);
             // Explicit homogeneous set of N pieces, not an unspecified mixed kit.
-            if(preg_match('~\Aкомплект\s+из\s+(\d+)\s+(шт\.?|штук)\z~iu',$inlineUnit,$kit))$inlineUnit=$kit[1].' шт.';
-            if(preg_match('/\A(\d+(?:[.,]\d{1,2})?)\s+(.+)\z/u',$inlineUnit,$q)){
+            if(preg_match('~\Aкомплект\s+из\s+([0-9]+)\s+(шт\.?|штук)\z~iu',$inlineUnit,$kit))$inlineUnit=$kit[1].' шт.';
+            if(preg_match('/\A([0-9]+(?:[.,][0-9]{1,2})?)\s+(.+)\z/u',$inlineUnit,$q)){
                 $inlineQty=$q[1]; $inlineUnit=$q[2];
             }
         } else $inlineCurrency=$tail;
         $c=$currency===''?null:SchemaStudioRuntime::normalizeCurrency($currency);
         $ic=$inlineCurrency===''?null:SchemaStudioRuntime::normalizeCurrency($inlineCurrency);
         if(($currency!==''&&$c===null)||($inlineCurrency!==''&&$ic===null)||($c!==null&&$ic!==null&&$c!==$ic))return null;
-        $c=$c??$ic; if($c===null&&$fallbackCurrency!=='')$c=SchemaStudioRuntime::normalizeCurrency($fallbackCurrency);
-        if($c===null)return null;
+        $c=$c??$ic;
         $u=$unit===''?null:self::unit($unit); $iu=$inlineUnit===''?null:self::unit($inlineUnit);
         if(($unit!==''&&$u===null)||($inlineUnit!==''&&$iu===null)||($u!==null&&$iu!==null&&$u!==$iu))return null;
         $u=$u??$iu;
         $q=$quantity===''?null:self::quantity($quantity);
         $iq=$inlineQty===''?null:self::quantity($inlineQty);
         if(($quantity!==''&&$q===null)||($inlineQty!==''&&$iq===null)||($q!==null&&$iq!==null&&$q!==$iq))return null;
-        $q=$q??$iq;
+        return ['price'=>$price,'currency'=>$c,'unit'=>$u,'quantity'=>$q??$iq];
+    }
+    /** Returns null on malformed, conflicting or incomplete data. */
+    public static function offer($raw,$currency='',$unit='',$quantity='',$fallbackCurrency='') {
+        $parts=self::components($raw,$currency,$unit,$quantity);
+        if($parts===null)return null;
+        $price=$parts['price']; $c=$parts['currency']; $u=$parts['unit']; $q=$parts['quantity'];
+        if($c===null&&$fallbackCurrency!=='')$c=SchemaStudioRuntime::normalizeCurrency($fallbackCurrency);
+        if($c===null)return null;
         if($u===null) return $q===null?['@type'=>'Offer','price'=>$price,'priceCurrency'=>$c]:null;
         return ['@type'=>'Offer','priceSpecification'=>['@type'=>'UnitPriceSpecification','price'=>$price,'priceCurrency'=>$c,
             'referenceQuantity'=>['@type'=>'QuantitativeValue','value'=>(float)($q??'1'),'unitCode'=>$u]]];

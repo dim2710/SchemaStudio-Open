@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli' && (
 
 /** Runtime policy and safe HTML insertion. No dependency on MODX classes. */
 final class SchemaStudioRuntime {
-    const VERSION = '0.2.6-pl9';
+    const VERSION = '0.2.6-pl11';
 
     /** Normalize currency labels without changing monetary amounts. */
     public static function normalizeCurrency($value) {
@@ -22,8 +22,14 @@ final class SchemaStudioRuntime {
         if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/',$value)) return null;
         $value=trim(preg_replace('/[\p{Z}\t\r\n]+/u',' ',$value));
         if ($value==='') return null;
-        // Preserve the existing alpha-3 compatibility policy.
-        if (preg_match('/^[a-zA-Z]{3}$/D',$value)) return strtoupper($value);
+        // Snapshot: ISO 4217 List One (2026-09-17), as reproduced at https://www.iban.com/currency-codes.
+        // XTS (testing) and XXX (no currency) are not valid monetary offer currencies.
+        // No network access or automatic conversion of retired codes at runtime.
+        if (preg_match('/^[a-zA-Z]{3}$/D',$value)) {
+            $code=strtoupper($value);
+            $allowed=' AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES VND VUV WST XAD XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XUA YER ZAR ZMW ZWG ';
+            return strpos($allowed,' '.$code.' ')!==false?$code:null;
+        }
         $aliases=array(
             'RUB'=>'руб(?:\.|ль|ля|лей)?|р\.?|₽|российский рубль|российских рублей',
             'USD'=>'доллар(?:а|ов)? сша|долл?\.? сша|американский доллар|us\$',

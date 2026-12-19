@@ -16,9 +16,9 @@ class SchemaStudioHomeManagerController extends SchemaStudioManagerController {
     public function getPageTitle(){return 'SchemaStudio';}
     public function loadCustomCssJs(){
         $url=SchemaStudioModxCompat::assetsUrl($this->modx);
-        $this->addCss($url.'mgr/css/studio.css?v=0.2.6-pl9');
+        $this->addCss($url.'mgr/css/studio.css?v=0.2.6-pl11');
         $this->addHtml('<script>window.SchemaStudioCMP='.json_encode(array('connector'=>$url.'connector.php','resource_id'=>isset($_GET['resource_id'])?(int)$_GET['resource_id']:0),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';</script>');
-        $this->addJavascript($url.'mgr/js/studio.js?v=0.2.6-pl9');
+        $this->addJavascript($url.'mgr/js/studio.js?v=0.2.6-pl11');
     }
     public function process(array $scriptProperties=array()){}
     public function getTemplateFile(){return dirname(__DIR__).'/templates/home.tpl';}

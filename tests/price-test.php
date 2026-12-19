@@ -29,6 +29,17 @@ $cases=[
  ['1500 руб./','','','',null],
  ['1500 руб./м²','RUB',null,'',null],
  ['1500 руб./м²','RUB','','0',null],
+ ['1500 ABC','','','',null],
+ ['1500','ZZZ','','',null],
+ ['1500','XXX','','',null],
+ ['1500','XTS','','',null],
+ ['1500','BGN','','',null],
+ ['1500','XCG','','','1500','XCG',null,null],
+ ['1500','cny','','','1500','CNY',null,null],
+ [0,'RUB','','','0','RUB',null,null],
+ [false,'RUB','','',null],
+ ['١٥٠٠','RUB','','',null],
+ ['1500','RUB','MTK','١',null],
 ];
 $failed=0;
 foreach($cases as $i=>$c){

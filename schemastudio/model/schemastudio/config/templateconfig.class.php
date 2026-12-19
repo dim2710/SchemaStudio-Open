@@ -86,8 +86,8 @@ class SchemaStudioTemplateConfig
                 if($v['enabled'] && $v['source']==='tv' && !preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D',$v['value'])) throw new InvalidArgumentException('Укажите имя TV.');
                 if($strict && $out['enabled'] && $block['enabled'] && $v['enabled'] && $v['source']==='manual' && strpos($key,'offers.')===0){
                     $value=$v['value']; $valid=true;
-                    if($key==='offers.price')$valid=SchemaStudioPrice::offer($value,'','','','RUB')!==null;
-                    elseif($key==='offers.priceCurrency')$valid=SchemaStudioRuntime::normalizeCurrency($value)!==null;
+                    if($key==='offers.price')$valid=SchemaStudioPrice::components($value)!==null;
+                    elseif($key==='offers.priceCurrency')$valid=SchemaStudioPrice::components('0',$value)!==null;
                     elseif($key==='offers.unitCode')$valid=SchemaStudioPrice::unit($value)!==null;
                     elseif($key==='offers.quantity')$valid=SchemaStudioPrice::quantity($value)!==null;
                     if(!$valid)throw new InvalidArgumentException('Некорректное ручное значение цены, валюты, единицы или количества: '.$key);
@@ -106,6 +106,18 @@ class SchemaStudioTemplateConfig
                 }
             }
             if($strict && $out['enabled'] && $block['enabled']){
+                $price=$block['properties']['offers.price']??array();
+                if(!empty($price['enabled'])&&$price['source']==='manual'){
+                    $parts=array(); $allKnown=true;
+                    foreach(['offers.priceCurrency','offers.unitCode','offers.quantity'] as $key){
+                        $setting=$block['properties'][$key]??array();
+                        if(!empty($setting['enabled'])&&$setting['source']!=='manual')$allKnown=false;
+                        $parts[]=!empty($setting['enabled'])&&$setting['source']==='manual'?$setting['value']:'';
+                    }
+                    if(SchemaStudioPrice::components($price['value'],$parts[0],$parts[1],$parts[2])===null ||
+                        ($allKnown&&SchemaStudioPrice::offer($price['value'],$parts[0],$parts[1],$parts[2])===null))
+                        throw new InvalidArgumentException('Некорректная или конфликтующая цена: '.$name);
+                }
                 foreach($def['properties'] as $key=>$property){
                     $required=!empty($property['required']) || (!empty($property['requiredWhen']) && !empty($block['properties'][$property['requiredWhen']]['enabled']));
                     if(!$required)continue;
