@@ -15,6 +15,10 @@ class xPDOTransport {
 class SSFilesModxMock {
     public $settings = [];
 
+    function getOption($key, $options = null, $default = null) {
+        return $options[$key] ?? $this->settings[$key] ?? $default;
+    }
+
     function getObject($class, $key) {
         if ($class !== 'modSystemSetting') {
             throw new RuntimeException('Unexpected class lookup');

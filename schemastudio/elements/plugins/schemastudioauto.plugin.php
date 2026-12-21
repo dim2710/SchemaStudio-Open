@@ -18,10 +18,16 @@ if (!isset($modx->resource->_output) || !is_string($modx->resource->_output)) re
 try {
     $type = $modx->resource->getOne('ContentType');
     if (!$type || strtolower(trim(explode(';',(string)$type->get('mime_type'))[0])) !== 'text/html') return;
-    require_once MODX_CORE_PATH.'components/schemastudio/compatibility.php';
+    $coreBase = realpath(MODX_CORE_PATH);
+    $compat = $coreBase === false ? '' : str_replace(DIRECTORY_SEPARATOR, '/', $coreBase).'/components/schemastudio/compatibility.php';
+    $canonical = $compat === '' ? false : realpath($compat);
+    if ($canonical === false || str_replace(DIRECTORY_SEPARATOR, '/', $canonical) !== $compat || !is_file($compat)) {
+        throw new RuntimeException('SchemaStudio compatibility file is unavailable at the installed path.');
+    }
+    require_once $compat;
     $path = SchemaStudioModxCompat::corePath($modx);
-    require_once $path.'model/schemastudio/runtime.class.php';
-    require_once $path.'model/schemastudio/schemastudio.class.php';
+    require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/runtime.class.php');
+    require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/schemastudio.class.php');
     $modx->resource->_output = SchemaStudioRuntime::insert($modx->resource->_output, function() use ($modx) {
         return (new SchemaStudio($modx))->render();
     });

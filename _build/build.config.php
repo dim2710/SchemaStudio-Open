@@ -1,8 +1,8 @@
 <?php
 define('PKG_NAME', 'SchemaStudio');
 define('PKG_NAME_LOWER', 'schemastudio');
-define('PKG_VERSION', '0.2.6');
-define('PKG_RELEASE', 'pl8');
+$ssVersion = require dirname(__DIR__).'/schemastudio/version.php'; define('PKG_VERSION', $ssVersion['version']);
+define('PKG_RELEASE', $ssVersion['release']);
 
 $root = dirname(dirname(__FILE__)) . '/';
 $modxRoot = getenv('SCHEMASTUDIO_MODX_ROOT');

@@ -29,7 +29,7 @@ abstract class SchemaStudioResourceConfigProcessor extends SchemaStudioProcessor
 
     protected function getDefaultConfig()
     {
-        require_once $this->corePath . 'model/schemastudio/schemastudio.class.php';
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/schemastudio.class.php');
         $studio = new SchemaStudio($this->modx, array());
         return $studio->defaultConfig();
     }

@@ -24,10 +24,15 @@ if ($modx->getPlaceholder('schemastudio_graph_rendered') === '1') {
 }
 
 try {
-    require_once MODX_CORE_PATH.'components/schemastudio/compatibility.php';
+    $coreBase = realpath(MODX_CORE_PATH);
+    $compat = $coreBase === false ? '' : str_replace(DIRECTORY_SEPARATOR, '/', $coreBase).'/components/schemastudio/compatibility.php';
+    $canonical = $compat === '' ? false : realpath($compat);
+    if ($canonical === false || str_replace(DIRECTORY_SEPARATOR, '/', $canonical) !== $compat || !is_file($compat)) {
+        throw new RuntimeException('SchemaStudio compatibility file is unavailable at the installed path.');
+    }
+    require_once $compat;
     $corePath = SchemaStudioModxCompat::corePath($modx);
-    $classFile = $corePath . 'model/schemastudio/schemastudio.class.php';
-    if (!is_file($classFile)) throw new RuntimeException('SchemaStudio class unavailable');
+    $classFile = SchemaStudioModxCompat::coreFile($corePath, 'model/schemastudio/schemastudio.class.php');
     require_once $classFile;
     $properties = is_array($scriptProperties) ? $scriptProperties : array();
     // Manager preview is exclusively an administrative processor capability.

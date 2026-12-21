@@ -6,7 +6,7 @@ class SettingsTestModx extends modX {
     public $prefs=['schemastudio.enabled'=>'0','schemastudio.output_mode'=>'auto','schemastudio.default_currency'=>'RUB'];
     public $writes=0,$denyWrite=false,$event,$context;
     function getObject($class,$criteria){if($class==='modSystemSetting'&&isset($this->prefs[$criteria['key']]))return new modResource(['namespace'=>'schemastudio','value'=>$this->prefs[$criteria['key']]]);return parent::getObject($class,$criteria);}
-    function getTableName($class){return '`modx_system_settings`';}
+    function getTableName($class){return $class==='modSystemSetting'?'`modx_system_settings`':parent::getTableName($class);}
     function getOption($k,$o=null,$default=null){return $this->prefs[$k]??parent::getOption($k,$o,$default);}
     function prepare($sql){if(strpos($sql,'`modx_system_settings`')===false)return parent::prepare($sql);return new class($this,$sql){private $m,$sql;function __construct($m,$sql){$this->m=$m;$this->sql=$sql;}function execute($a){if(strpos($this->sql,'UPDATE')===0){if($this->m->denyWrite)return false;for($i=0;$i<6;$i+=2)$this->m->prefs[$a[$i]]=$a[$i+1];$this->m->writes++;}return true;}function fetchAll($mode){$r=[];foreach($this->m->prefs as $k=>$v)$r[]=['key'=>$k,'value'=>$v];return $r;}};}
     function log($level,$message){}

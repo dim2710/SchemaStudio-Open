@@ -17,10 +17,10 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
     public function checkPermissions(){return $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');}
     public function process(){
         $path=SchemaStudioModxCompat::corePath($this->modx);
-        require_once $path.'model/schemastudio/schemastudio.class.php';
+        require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/schemastudio.class.php');
         $studio=new SchemaStudio($this->modx,array('managerPreview'=>true));
-        require_once $path.'model/schemastudio/runtime.class.php';
-        require_once $path.'model/schemastudio/config/transfer.class.php';
+        require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/runtime.class.php');
+        require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/config/transfer.class.php');
         $op=$this->getProperty('op');$tid=(int)$this->getProperty('template_id');$rid=(int)$this->getProperty('resource_id');
         try{
             if(!$this->checkPermissions())return $this->failure('Недостаточно прав.');
@@ -136,8 +136,8 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         $key=$this->getProperty('context_key','');
         if(!SchemaStudioGlobalConfig::context($m,$key))return $this->failure('Контекст не найден или недоступен.');
         if($op==='global_load'){
-            $q=$m->newQuery(SchemaStudioModxCompat::model('modResource'),['context_key'=>$key,'deleted'=>0,'published'=>1]);$q->where('(privateweb = 0 OR privateweb IS NULL)');$q->sortby('id','ASC');$q->limit(200);
-            $resources=[];foreach($m->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)if(!$r->get('privateweb')&&$r->checkPolicy('view'))$resources[]=['id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle')];
+            $q=$m->newQuery(SchemaStudioModxCompat::model('modResource'),['context_key'=>$key,'deleted'=>0,'published'=>1]);$q->sortby('id','ASC');$q->limit(200);
+            $helper=new SchemaStudioResourceHelper($m);$resources=[];foreach($m->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)if($helper->isPublic($r,$key))$resources[]=['id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle')];
             $settings=[];foreach(['site_url','site_name','cultureKey'] as $name)$settings[$name]=SchemaStudioGlobalConfig::setting($m,$key,$name);
             return $this->success('', ['config'=>SchemaStudioGlobalConfig::load($m,$key),'resources'=>$resources,'settings'=>$settings]);
         }
@@ -152,7 +152,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         }
         if($op==='global_preview'){
             $id=(int)$this->getProperty('global_resource_id');$r=$m->getObject(SchemaStudioModxCompat::model('modResource'),['id'=>$id,'context_key'=>$key,'deleted'=>0,'published'=>1]);
-            if(!$r||$r->get('privateweb')||!$r->checkPolicy('view'))return $this->failure('Выберите публичный ресурс этого контекста.');
+            if(!(new SchemaStudioResourceHelper($m))->isPublic($r,$key))return $this->failure('Выберите публичный ресурс этого контекста.');
             $result=$studio->buildGraph($id,null,$c);return $this->success('', ['graph'=>['@context'=>'https://schema.org','@graph'=>$result['graph']],'diagnostics'=>$result['diagnostics'],'warnings'=>$this->globalCollisionWarnings($key,$c),'resource'=>['id'=>$id,'name'=>$r->get('pagetitle'),'url'=>$m->makeUrl($id,$key,'','full')]]);
         }
         return $this->failure('Неизвестная операция.');

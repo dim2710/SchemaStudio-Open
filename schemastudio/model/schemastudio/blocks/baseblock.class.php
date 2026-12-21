@@ -20,7 +20,7 @@ abstract class SchemaStudioBaseBlock implements SchemaStudioBlockInterface
     /** @var SchemaStudioDiagnostics */
     protected $diagnostics;
 
-    public function __construct(modX $modx, SchemaStudioResourceHelper $helper, SchemaStudioDiagnostics $diagnostics)
+    public function __construct(SchemaStudioModxBase $modx, SchemaStudioResourceHelper $helper, SchemaStudioDiagnostics $diagnostics)
     {
         $this->modx = $modx;
         $this->helper = $helper;

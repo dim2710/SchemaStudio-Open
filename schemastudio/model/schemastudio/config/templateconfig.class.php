@@ -12,7 +12,7 @@ if (PHP_SAPI !== 'cli' && (
 
 
 /** Version 2 configuration: one typed source per property. */
-require_once dirname(__DIR__).'/runtime.class.php';
+require_once dirname(__DIR__).'/price.class.php';
 
 class SchemaStudioTemplateConfig
 {
@@ -30,8 +30,9 @@ class SchemaStudioTemplateConfig
     public static function manifest($currency = 'RUB') {
         $currency=SchemaStudioRuntime::normalizeCurrency($currency)??'';
         $p = function($l,$t,$s='',$v='',$r=false){return self::prop($l,$t,$s,$v,$r);};
-        $service = array('name'=>$p('Название','text','field','pagetitle',true),'description'=>$p('Описание','text','field','description'),'image'=>$p('Изображение','url'),'url'=>$p('URL','url','url',''),'serviceType'=>$p('Вид услуги','text'),'category'=>$p('Категория','text'),'areaServed'=>$p('География','text'),'offers.price'=>$p('Цена (фиксированная)','price'),'offers.priceCurrency'=>$p('Валюта ISO 4217','currency','manual',$currency));
-        $service['offers.priceCurrency']['requiredWhen']='offers.price';
+        $service = array('name'=>$p('Название','text','field','pagetitle',true),'description'=>$p('Описание','text','field','description'),'image'=>$p('Изображение','url'),'url'=>$p('URL','url','url',''),'serviceType'=>$p('Вид услуги','text'),'category'=>$p('Категория','text'),'areaServed'=>$p('География','text'),'offers.price'=>$p('Цена','price'),'offers.priceCurrency'=>$p('Валюта ISO 4217','currency','manual',$currency));
+        $service['offers.unitCode']=$p('Единица расчёта','unit');
+        $service['offers.quantity']=$p('Количество единиц','quantity');
         $manifest = array(
             'WebPage'=>array('label'=>'Веб-страница','type'=>'WebPage','list'=>false,'properties'=>array('name'=>$p('Название','text','field','pagetitle',true),'description'=>$p('Описание','text','field','description'),'url'=>$p('URL','url','url',''),'inLanguage'=>$p('Язык','text'),'primaryImageOfPage'=>$p('Изображение','url'),'datePublished'=>$p('Дата публикации','date'),'dateModified'=>$p('Дата изменения','date'))),
             'Breadcrumbs'=>array('label'=>'Хлебные крошки','type'=>'BreadcrumbList','list'=>'tree','properties'=>array('name'=>$p('Название пункта','text','field','pagetitle',true),'item'=>$p('URL пункта','url','url','',true))),
@@ -41,7 +42,7 @@ class SchemaStudioTemplateConfig
             'FAQPage'=>array('label'=>'Вопросы и ответы','type'=>'FAQPage','list'=>true,'properties'=>array('question'=>$p('Вопрос','text','field','pagetitle',true),'answer'=>$p('Ответ','text','field','content',true)))
         );
         foreach($manifest as $key=>&$entry){$entry['mainEntity']=in_array($key,['ServicePage','CompanyServices'],true);$entry['category']=in_array($key,['ServicePage','RelatedServices','CompanyServices'],true)?'Коммерция':'Основные';}unset($entry);
-        $help=array('name'=>'Название сущности или элемента списка.','description'=>'Описание, соответствующее содержимому страницы.','url'=>'Адрес страницы или услуги.','image'=>'URL изображения услуги.','primaryImageOfPage'=>'Основное изображение страницы (URL).','inLanguage'=>'Язык контента, например ru или ru-RU.','datePublished'=>'Дата первой публикации.','dateModified'=>'Дата изменения содержимого.','serviceType'=>'Вид предоставляемой услуги.','category'=>'Категория услуги.','areaServed'=>'Территория предоставления услуги.','offers.price'=>'Фиксированная неотрицательная цена. 0 — допустимое значение.','offers.priceCurrency'=>'Код валюты ISO 4217 или известное обозначение, например RUB, руб. или ₽. Обязателен при включённой цене.','listName'=>'Название списка или каталога.','item'=>'URL пункта навигационной цепочки.','question'=>'Текст вопроса.','answer'=>'Текст ответа.');
+        $help=array('name'=>'Название сущности или элемента списка.','description'=>'Описание, соответствующее содержимому страницы.','url'=>'Адрес страницы или услуги.','image'=>'URL изображения услуги.','primaryImageOfPage'=>'Основное изображение страницы (URL).','inLanguage'=>'Язык контента, например ru или ru-RU.','datePublished'=>'Дата первой публикации.','dateModified'=>'Дата изменения содержимого.','serviceType'=>'Вид предоставляемой услуги.','category'=>'Категория услуги.','areaServed'=>'Территория предоставления услуги.','offers.price'=>'Фиксированная неотрицательная цена или тариф, например 1500 руб./м². 0 — допустимое значение.','offers.priceCurrency'=>'Код валюты ISO 4217 или известное обозначение, например RUB, руб. или ₽. Нужна в отдельном источнике или составе цены.','offers.unitCode'=>'Единица расчёта, например м², м³, пог. м или шт.','offers.quantity'=>'Количество единиц, за которое указана цена; например 10 для цены за 10 шт.','listName'=>'Название списка или каталога.','item'=>'URL пункта навигационной цепочки.','question'=>'Текст вопроса.','answer'=>'Текст ответа.');
         foreach($manifest as &$block) foreach($block['properties'] as $key=>&$property) $property['help']=isset($help[$key])?$help[$key]:$property['label'];
         unset($block,$property);
         // External search requirements are deliberately distinct from generator invariants.
@@ -51,7 +52,7 @@ class SchemaStudioTemplateConfig
         foreach(array('Breadcrumbs','FAQPage','RelatedServices','CompanyServices') as $block){
             foreach($manifest[$block]['properties'] as $key=>&$property){
                 if($key==='listName')continue;
-                $property['manualScope']='individual';
+                $property['sources']=array_values(array_diff($property['sources'],array('manual')));
                 if($property['default']['source']==='manual'){
                     $property['default']['source']='field';
                     $property['default']['value']='';
@@ -61,12 +62,6 @@ class SchemaStudioTemplateConfig
             unset($property);
         }
         return $manifest;
-    }
-    public static function restrictedManual($def,$block,$key){
-        if(($block['list']['source']??'')==='migx')return false;
-        return ($def['properties'][$key]['manualScope']??'')==='individual'
-            && !empty($block['properties'][$key]['enabled'])
-            && ($block['properties'][$key]['source']??'')==='manual';
     }
     public static function emptyConfig(){return array('version'=>'2.0','enabled'=>false,'blocks'=>array());}
     private static function assertKeys(array $object,array $allowed) {
@@ -86,9 +81,17 @@ class SchemaStudioTemplateConfig
             foreach($b['properties'] as $key=>$v){
                 if(!isset($def['properties'][$key]) || !is_array($v) || !isset($v['enabled'],$v['source'],$v['value']) || !is_bool($v['enabled']) || !is_string($v['source']) || !is_string($v['value']) || strlen($v['value'])>10000 || !in_array($v['source'],$def['properties'][$key]['sources'],true)) throw new InvalidArgumentException('Некорректный источник: '.$name.'.'.$key);
                 if($strict)self::assertKeys($v,['enabled','source','value']);
-                if($key==='offers.priceCurrency' && empty($b['properties']['offers.price']['enabled']))$v['enabled']=false;
+                if(in_array($key,array('offers.priceCurrency','offers.unitCode','offers.quantity'),true) && empty($b['properties']['offers.price']['enabled']))$v['enabled']=false;
                 if($v['enabled'] && $v['source']==='field' && !in_array($v['value'],self::fields(),true)) throw new InvalidArgumentException('Недопустимое поле MODX.');
                 if($v['enabled'] && $v['source']==='tv' && !preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D',$v['value'])) throw new InvalidArgumentException('Укажите имя TV.');
+                if($strict && $out['enabled'] && $block['enabled'] && $v['enabled'] && $v['source']==='manual' && strpos($key,'offers.')===0){
+                    $value=$v['value']; $valid=true;
+                    if($key==='offers.price')$valid=SchemaStudioPrice::components($value)!==null;
+                    elseif($key==='offers.priceCurrency'){$parsed=SchemaStudioPrice::components('0',$value);$valid=$parsed!==null&&$parsed['currency']!==null;}
+                    elseif($key==='offers.unitCode')$valid=SchemaStudioPrice::unit($value)!==null;
+                    elseif($key==='offers.quantity')$valid=SchemaStudioPrice::quantity($value)!==null;
+                    if(!$valid)throw new InvalidArgumentException('Некорректное ручное значение цены, валюты, единицы или количества: '.$key);
+                }
                 $block['properties'][$key]=array('enabled'=>$v['enabled'],'source'=>$v['source'],'value'=>$v['value']);
             }
             if($def['list']===true){
@@ -103,17 +106,22 @@ class SchemaStudioTemplateConfig
                 }
             }
             if($strict && $out['enabled'] && $block['enabled']){
-                foreach($block['properties'] as $key=>$setting){
-                    if(self::restrictedManual($def,$block,$key)){
-                        throw new InvalidArgumentException(
-                            $def['label'].' — '.$def['properties'][$key]['label'].
-                            ': выберите индивидуальный источник элемента списка.'
-                        );
+                $price=$block['properties']['offers.price']??array();
+                if(!empty($price['enabled'])&&$price['source']==='manual'){
+                    $parts=array(); $allKnown=true; $dynamicCurrency=false;
+                    foreach(['offers.priceCurrency','offers.unitCode','offers.quantity'] as $key){
+                        $setting=$block['properties'][$key]??array();
+                        if(!empty($setting['enabled'])&&$setting['source']!=='manual'){
+                            $allKnown=false;
+                            if($key==='offers.priceCurrency')$dynamicCurrency=true;
+                        }
+                        $parts[]=!empty($setting['enabled'])&&$setting['source']==='manual'?$setting['value']:'';
                     }
+                    $tariff=SchemaStudioPrice::components($price['value'],$parts[0],$parts[1],$parts[2]);
+                    if($tariff===null || ($tariff['currency']===null&&!$dynamicCurrency) ||
+                        ($allKnown&&SchemaStudioPrice::offer($price['value'],$parts[0],$parts[1],$parts[2])===null))
+                        throw new InvalidArgumentException('Некорректная или конфликтующая цена: '.$name);
                 }
-            }
-            // Existing stored configurations are accepted at runtime. Strict checks apply to new saves/preview.
-            if($strict && $out['enabled'] && $block['enabled']){
                 foreach($def['properties'] as $key=>$property){
                     $required=!empty($property['required']) || (!empty($property['requiredWhen']) && !empty($block['properties'][$property['requiredWhen']]['enabled']));
                     if(!$required)continue;

@@ -15,10 +15,12 @@ class SchemaStudioResourceHelper
 {
     /** @var modX */
     protected $modx;
+    private $managerPreview;
 
-    public function __construct(SchemaStudioModxBase $modx)
+    public function __construct(SchemaStudioModxBase $modx, bool $managerPreview = false)
     {
         $this->modx = $modx;
+        $this->managerPreview = $managerPreview;
     }
 
     public function getResource($id)
@@ -37,15 +39,175 @@ class SchemaStudioResourceHelper
         return rtrim($url, '/') . '/';
     }
 
-    /** Shared policy for legacy and v2 public graphs. */
+    /** Public eligibility is independent of manager sudo privileges. */
     public function isPublic($resource, $context = null)
     {
-        return $resource instanceof SchemaStudioResourceBase
-            && (int)$resource->get('id') > 0 && !(int)$resource->get('deleted')
-            && (int)$resource->get('published') && !$resource->get('privateweb')
-            && (string)$resource->get('context_key') !== '' && $resource->get('context_key') !== 'mgr'
-            && ($context === null || $resource->get('context_key') === $context)
-            && $resource->checkPolicy('view');
+        if (!($resource instanceof SchemaStudioResourceBase)
+            || (int)$resource->get('id') <= 0 || $resource->get('deleted')
+            || !$resource->get('published')) return false;
+        $key = (string)$resource->get('context_key');
+        if ($key === '' || $key === 'mgr' || ($context !== null && $key !== $context)) return false;
+        if (!SchemaStudioModxCompat::is3() && $resource->get('privateweb')) return false;
+        try {
+            if (!$resource->checkPolicy('load') || !$resource->checkPolicy('view')) return false;
+            $ctx = $this->modx->getContext($key);
+            if (!$ctx || !$ctx->checkPolicy('load')) return false;
+            return $this->anonymousAllows($ctx, $key, 'load')
+                && $this->anonymousAllows($resource, $key, 'load')
+                && $this->anonymousAllows($resource, $key, 'view');
+        } catch (\Throwable $e) { return false; }
+    }
+
+    private $anonymousAcl = array();
+    private function anonymousAllows($object, $context, $permission)
+    {
+        $m = $this->modx;
+        $policy = $m->getTableName(SchemaStudioModxCompat::model('modAccessPolicy'));
+        if ($object instanceof SchemaStudioResourceBase) {
+            $access = $m->getTableName(SchemaStudioModxCompat::model('modAccessResourceGroup'));
+            $membership = $m->getTableName(SchemaStudioModxCompat::model('modResourceGroupResource'));
+            $sql = "SELECT A.principal_class,A.principal,A.authority,P.data FROM {$access} A
+                JOIN {$membership} R ON R.document_group=A.target
+                LEFT JOIN {$policy} P ON P.id=A.policy
+                WHERE R.document=:target
+                AND (A.context_key=:context OR A.context_key IS NULL OR A.context_key='')";
+            $params = array(':target'=>(int)$object->get('id'), ':context'=>$context);
+        } else {
+            $access = $m->getTableName(SchemaStudioModxCompat::model('modAccessContext'));
+            $sql = "SELECT A.principal_class,A.principal,A.authority,P.data FROM {$access} A
+                LEFT JOIN {$policy} P ON P.id=A.policy WHERE A.target=:target";
+            $params = array(':target'=>$context);
+        }
+        $cacheKey = $context . ':' . ($object instanceof SchemaStudioResourceBase ? (int)$object->get('id') : 'context');
+        if (!array_key_exists($cacheKey, $this->anonymousAcl)) {
+            $rows = $this->readAclRows($sql, $params);
+            if ($rows === null) return false;
+            $this->anonymousAcl[$cacheKey] = $rows;
+        }
+        $rows = $this->anonymousAcl[$cacheKey];
+        if (!$rows) return true;
+        foreach ($rows as $grant) {
+            if (!in_array($grant['principal_class'], array('modUserGroup', 'MODX\\Revolution\\modUserGroup'), true)) return false;
+        }
+        foreach ($rows as $grant) {
+            if ((string)$grant['principal'] !== '0'
+                || !is_numeric($grant['authority']) || (int)$grant['authority'] < 0
+                || !is_string($grant['data'])) continue;
+            $data = json_decode($grant['data'], true);
+            if (is_array($data) && isset($data[$permission])
+                && in_array($data[$permission], array(true, 1, '1'), true)) return true;
+        }
+        return false;
+    }
+
+    private function readAclRows($sql, array $params): ?array
+    {
+        $stmt = $this->modx->prepare($sql);
+        if (!$stmt || !$stmt->execute($params)) return null;
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        return is_array($rows) && $stmt->errorCode() === '00000' ? $rows : null;
+    }
+
+    private $anonymousTvAcl = array();
+    private $tvAclOptions = array();
+
+    private function publicTvAllows($tvId, $category, $context): bool
+    {
+        if (!(is_int($category) || is_string($category)) || !ctype_digit((string)$category)
+            || !is_string($context) || $context === '' || $context === 'mgr') return false;
+        $category = (int)$category;
+        $key = $context.':'.$tvId.':'.$category;
+        if (!array_key_exists($key, $this->anonymousTvAcl)) {
+            $this->anonymousTvAcl[$key] = $this->readPublicTvAccess($tvId, $category, $context);
+        }
+        return $this->anonymousTvAcl[$key];
+    }
+
+    private function readPublicTvAccess($tvId, $category, $context): bool
+    {
+        // Native TV policy has two sources, TV resource groups and category ancestors.
+        // Read both directly because loading native user attributes can change the session.
+        $m = $this->modx;
+        $policy = $m->getTableName(SchemaStudioModxCompat::model('modAccessPolicy'));
+        $groupAccess = $m->getTableName(SchemaStudioModxCompat::model('modAccessResourceGroup'));
+        $tvGroups = $m->getTableName(SchemaStudioModxCompat::model('modTemplateVarResourceGroup'));
+        $groupRows = $this->readAclRows(
+            "SELECT A.principal_class,A.principal,A.authority,P.data FROM {$groupAccess} A
+             JOIN {$tvGroups} T ON T.documentgroup=A.target
+             LEFT JOIN {$policy} P ON P.id=A.policy
+             WHERE T.tmplvarid=:tv AND (A.context_key=:context OR A.context_key IS NULL OR A.context_key='')",
+            array(':tv'=>$tvId, ':context'=>$context)
+        );
+        if ($groupRows === null) return false;
+
+        $categoryAccess = $m->getTableName(SchemaStudioModxCompat::model('modAccessCategory'));
+        $closure = $m->getTableName(SchemaStudioModxCompat::model('modCategoryClosure'));
+        $categoryRows = $this->readAclRows(
+            "SELECT C.ancestor,A.id AS acl_id,A.principal_class,A.principal,A.authority,P.data FROM {$closure} C
+             LEFT JOIN {$categoryAccess} A ON A.target=C.ancestor
+                 AND (A.context_key=:context OR A.context_key IS NULL OR A.context_key='')
+             LEFT JOIN {$policy} P ON P.id=A.policy WHERE C.descendant=:category",
+            array(':category'=>$category, ':context'=>$context)
+        );
+        if ($categoryRows === null) return false;
+        $hasCategory = $category === 0;
+        $categoryGrants = array();
+        foreach ($categoryRows as $row) {
+            if (!isset($row['ancestor']) || !array_key_exists('acl_id', $row)) return false;
+            if ((int)$row['ancestor'] === $category) $hasCategory = true;
+            if ($row['acl_id'] !== null) $categoryGrants[] = $row;
+        }
+        if (!$hasCategory) return false;
+        if (!$groupRows && !$categoryGrants) return true;
+
+        $options = $this->publicTvAclOptions($context);
+        if ($options === null) return false;
+        $grants = array_merge(
+            $options['access_resource_group_enabled'] ? $groupRows : array(),
+            $options['access_category_enabled'] ? $categoryGrants : array()
+        );
+        if (!$grants) return true;
+
+        $principalClass = SchemaStudioModxCompat::model('modUserGroup');
+        $allowed = false;
+        foreach ($grants as $row) {
+            if (($row['principal_class'] ?? null) !== $principalClass
+                || !ctype_digit((string)($row['principal'] ?? ''))
+                || !ctype_digit((string)($row['authority'] ?? ''))) return false;
+            if ((string)$row['principal'] !== '0') continue;
+            $data = is_string($row['data'] ?? null) ? json_decode($row['data'], true) : null;
+            if (!is_array($data)) return false;
+            if (in_array($data['view'] ?? null, array(true, 1, '1'), true)) $allowed = true;
+        }
+        return $allowed;
+    }
+
+    private function publicTvAclOptions($context): ?array
+    {
+        if (array_key_exists($context, $this->tvAclOptions)) return $this->tvAclOptions[$context];
+        // Use persisted settings for the resource context, without current-user overrides.
+        $system = $this->modx->getTableName(SchemaStudioModxCompat::model('modSystemSetting'));
+        $contextSettings = $this->modx->getTableName(SchemaStudioModxCompat::model('modContextSetting'));
+        $keys = "('access_resource_group_enabled','access_category_enabled')";
+        $rows = $this->readAclRows(
+            "SELECT S.`key`,S.value,0 AS scoped FROM {$system} S WHERE S.`key` IN {$keys}
+             UNION ALL SELECT C.`key`,C.value,1 AS scoped FROM {$contextSettings} C
+             WHERE C.context_key=:context AND C.`key` IN {$keys}",
+            array(':context'=>$context)
+        );
+        if ($rows === null) return null;
+        $options = array('access_resource_group_enabled'=>true, 'access_category_enabled'=>true);
+        $overrides = array();
+        foreach ($rows as $row) {
+            $key = $row['key'] ?? '';
+            $scope = (string)($row['scoped'] ?? '');
+            $value = $row['value'] ?? null;
+            if (!array_key_exists($key, $options) || !in_array($scope, array('0','1'), true)
+                || !in_array($value, array('', '0', '1', 0, 1, false, true), true)) return null;
+            if ($scope === '1') $overrides[$key] = (bool)$value;
+            else $options[$key] = (bool)$value;
+        }
+        return $this->tvAclOptions[$context] = $overrides + $options;
     }
 
     public function normalizeUrl($url)
@@ -69,14 +231,25 @@ class SchemaStudioResourceHelper
     public function tvValue(SchemaStudioResourceBase $resource, $name)
     {
         if (!is_string($name) || !preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D', $name)) return null;
+        try {
+            return $this->readTvValue($resource, $name);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function readTvValue(SchemaStudioResourceBase $resource, $name)
+    {
         if (!array_key_exists($name, $this->tvDefinitions)) {
             $this->tvDefinitions[$name] = $this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVar'), array('name'=>$name));
         }
         $tv = $this->tvDefinitions[$name];
-        if (!$tv || !$tv->checkPolicy('view')) return null;
+        if (!$tv) return null;
         $tvId = (int)$tv->get('id');
         $template = (int)$resource->get('template');
         if ($tvId <= 0 || $template <= 0) return null;
+        if ($this->managerPreview ? !$tv->checkPolicy('view')
+            : !$this->publicTvAllows($tvId, $tv->get('category'), $resource->get('context_key'))) return null;
         $key = $template . ':' . $tvId;
         if (!array_key_exists($key, $this->tvAssignments)) {
             $this->tvAssignments[$key] = (bool)$this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVarTemplate'), array('tmplvarid'=>$tvId,'templateid'=>$template));

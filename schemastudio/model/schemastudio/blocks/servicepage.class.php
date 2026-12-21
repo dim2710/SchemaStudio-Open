@@ -11,7 +11,7 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-require_once dirname(__DIR__).'/runtime.class.php';
+require_once dirname(__DIR__).'/price.class.php';
 
 class SchemaStudioServicePageBlock extends SchemaStudioBaseBlock
 {
@@ -59,21 +59,13 @@ class SchemaStudioServicePageBlock extends SchemaStudioBaseBlock
         if ($priceRaw === '') {
             $priceRaw = $this->helper->fieldValue($resource, isset($config['priceField']) ? $config['priceField'] : '');
         }
-        $price = $this->helper->normalizePrice($priceRaw);
-        $currency=SchemaStudioRuntime::normalizeCurrency(isset($config['currency']) && $config['currency']!=='' ? $config['currency'] : $this->modx->getOption('schemastudio.default_currency', null, 'RUB'));
-        if ($price !== '' && $currency === null) {
-            $this->diagnostics->warning('ServicePage', 'Цена пропущена: отсутствует допустимая валюта.');
-        }
-        if ($price !== '' && $currency !== null) {
-            $node['offers'] = array(
-                '@type' => 'Offer',
-                'price' => $price,
-                'priceCurrency' => $currency,
-                'availability' => 'https://schema.org/InStock',
-                'url' => $url,
-            );
-        } elseif ($price === '' && (!empty($config['priceField']) || !empty($config['price']))) {
-            $this->diagnostics->warning('ServicePage', 'Цена не найдена или не распознана. Offer не будет добавлен.');
+        $currency = $config['currency'] ?? '';
+        $fallback = (string)$this->modx->getOption('schemastudio.default_currency', null, 'RUB');
+        $offer = SchemaStudioPrice::offer($priceRaw, $currency, '', '', $fallback);
+        if ($offer !== null) {
+            $node['offers'] = $offer + array('availability'=>'https://schema.org/InStock','url'=>$url);
+        } elseif ($priceRaw !== '') {
+            $this->diagnostics->warning('ServicePage', 'Цена пропущена: некорректная или конфликтующая стоимость.');
         }
 
         $this->diagnostics->info('ServicePage', 'Блок будет выведен.');

@@ -1,25 +1,38 @@
-# SchemaStudio
+# SchemaStudio 0.2.6-pl15
 
 Structured data and JSON-LD management for MODX Revolution.
 
 [Русская документация](README.ru.md)
 
-**Experimental — not recommended for production.** This repository is being prepared for public testing. The current development baseline is 0.2.6-pl8. MODX 2/3 support is a project goal, not a claim of full compatibility across versions.
+## Status
+
+Beta release. Test on a staging installation before production use.
 
 ## Features
 
-- Template-based configuration and individual resource overrides.
-- Context-level Organization, WebSite and LocalBusiness entities.
-- WebPage, BreadcrumbList, Service, related-service ItemList, OfferCatalog and FAQPage blocks.
-- JSON-LD preview and diagnostics before publication.
-- Automatic or manual placement. Publication is disabled on new installations.
+- Template-based configuration and resource overrides.
+- Context-level structured data.
+- JSON-LD preview and diagnostics.
+- Automatic and manual output modes.
 
-Product, Article and general-purpose ItemList are not implemented in this baseline. The manager UI is currently Russian-language.
+## Compatibility
 
-## Testing
+The PL14 development baseline was tested on MODX 2.8.8
+and MODX 3.2.4. This does not guarantee compatibility
+with every MODX or PHP version.
 
-Use an isolated MODX installation and back up files and database before installation or upgrade. Do not remove the previous version before upgrading. An installation copy failure on one external hosting environment is still under investigation. PL8 adds diagnostics; it is not a confirmed fix. The PL8 upgrade and navigation smoke test passed on MODX 3.2.4-pl / PHP 8.2.37 (Apache module). Full regression and MODX 2 acceptance for PL8 are pending.
+## Installation
+
+Back up your MODX files and database.
+Install the transport package using the MODX package manager.
+Use the normal upgrade procedure when updating.
+
+## Documentation
+
+- [Usage](schemastudio/docs/usage.md)
+- [Global settings](schemastudio/docs/global-settings.md)
+- [Changelog](schemastudio/docs/changelog.md)
 
 ## License
 
-The prepared source distribution uses GPL-3.0-only. Source upload and public release are pending.
+GPL-3.0-or-later. See [LICENSE](LICENSE).

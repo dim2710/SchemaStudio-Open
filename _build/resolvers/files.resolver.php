@@ -182,43 +182,11 @@ if (!function_exists('schemastudio_copy_dir')) {
                     $modx->log(1, '[SchemaStudio] Could not create directory: ' . dirname($dst));
                     return false;
                 }
-                $warning = '';
-                set_error_handler(static function ($level, $message) use (&$warning) {
-                    $warning = $message;
-                    return true;
-                }, E_WARNING);
-                try {
-                    $copied = copy($src, $dst);
-                } finally {
-                    restore_error_handler();
-                }
-                if (!$copied) {
-                    clearstatcache(true);
+                if (!copy($src, $dst)) {
                     $modx->log(1, '[SchemaStudio] Could not copy file: ' . $src . ' -> ' . $dst);
-                    $modx->log(1, '[SchemaStudio] PHP copy error: ' .
-                        ($warning !== '' ? $warning : 'No PHP warning available.'));
-                    $modx->log(1, '[SchemaStudio] Filesystem diagnostics: ' .
-                        'source_readable=' . (is_readable($src) ? 'yes' : 'no') .
-                        '; target_exists=' . (file_exists($dst) ? 'yes' : 'no') .
-                        '; target_writable=' . (is_writable($dst) ? 'yes' : 'no') .
-                        '; parent_writable=' . (is_writable(dirname($dst)) ? 'yes' : 'no'));
                     return false;
                 }
-                $warning = '';
-                set_error_handler(static function ($level, $message) use (&$warning) {
-                    $warning = $message;
-                    return true;
-                }, E_WARNING);
-                try {
-                    $modeChanged = chmod($dst, 0644);
-                } finally {
-                    restore_error_handler();
-                }
-                if (!$modeChanged) {
-                    $modx->log(2, '[SchemaStudio] Could not set file permissions: ' .
-                        $dst . '; ' .
-                        ($warning !== '' ? $warning : 'No PHP warning available.'));
-                }
+                @chmod($dst, 0644);
             }
         }
         return true;

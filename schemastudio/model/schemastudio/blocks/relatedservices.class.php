@@ -11,7 +11,7 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-require_once dirname(__DIR__).'/runtime.class.php';
+require_once dirname(__DIR__).'/price.class.php';
 
 class SchemaStudioRelatedServicesBlock extends SchemaStudioBaseBlock
 {
@@ -51,19 +51,14 @@ class SchemaStudioRelatedServicesBlock extends SchemaStudioBaseBlock
             if ($image !== '') {
                 $service['image'] = $image;
             }
-            $price = $this->helper->normalizePrice($this->helper->fieldValue($serviceResource, isset($config['priceField']) ? $config['priceField'] : ''));
-            $currency=SchemaStudioRuntime::normalizeCurrency(isset($config['currency']) && $config['currency']!=='' ? $config['currency'] : $this->modx->getOption('schemastudio.default_currency', null, 'RUB'));
-            if ($price !== '' && $currency === null) {
-                $this->diagnostics->warning('RelatedServices', 'Цена пропущена: отсутствует допустимая валюта.');
-            }
-            if ($price !== '' && $currency !== null) {
-                $service['offers'] = array(
-                    '@type' => 'Offer',
-                    'price' => $price,
-                    'priceCurrency' => $currency,
-                    'availability' => 'https://schema.org/InStock',
-                    'url' => $serviceUrl,
-                );
+            $priceRaw = $this->helper->fieldValue($serviceResource, $config['priceField'] ?? '');
+            // DEC-023: legacy list-wide manual/default currency is not an item source.
+            $currency = $this->helper->fieldValue($serviceResource, $config['currencyField'] ?? '');
+            $offer = SchemaStudioPrice::offer($priceRaw, $currency);
+            if ($offer !== null) {
+                $service['offers'] = $offer + array('availability'=>'https://schema.org/InStock','url'=>$serviceUrl);
+            } elseif ($priceRaw !== '') {
+                $this->diagnostics->warning('RelatedServices', 'Цена пропущена: некорректная или конфликтующая стоимость.');
             }
             $items[] = array(
                 '@type' => 'ListItem',

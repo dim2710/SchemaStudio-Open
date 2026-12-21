@@ -36,10 +36,16 @@ try {
     require_once dirname(__DIR__, 3) . '/config.core.php';
     require_once MODX_CORE_PATH . 'config/' . MODX_CONFIG_KEY . '.inc.php';
     require_once MODX_CONNECTORS_PATH . 'index.php';
-    require_once MODX_CORE_PATH.'components/schemastudio/compatibility.php';
+    $coreBase = realpath(MODX_CORE_PATH);
+    $compat = $coreBase === false ? '' : str_replace(DIRECTORY_SEPARATOR, '/', $coreBase).'/components/schemastudio/compatibility.php';
+    $canonical = $compat === '' ? false : realpath($compat);
+    if ($canonical === false || str_replace(DIRECTORY_SEPARATOR, '/', $canonical) !== $compat || !is_file($compat)) {
+        throw new RuntimeException('SchemaStudio compatibility file is unavailable at the installed path.');
+    }
+    require_once $compat;
     $corePath = SchemaStudioModxCompat::corePath($modx);
     $modx->lexicon->load('schemastudio:default');
-    $modx->request->handleRequest(array('processors_path'=>rtrim($corePath,'/\\').'/processors/','location'=>''));
+    $modx->request->handleRequest(array('processors_path'=>SchemaStudioModxCompat::coreDirectory($corePath,'processors'),'location'=>''));
 } catch (Throwable $e) {
     error_log('[SchemaStudio] Connector failure: '.$e->getMessage());
     if (!headers_sent()) http_response_code(500);

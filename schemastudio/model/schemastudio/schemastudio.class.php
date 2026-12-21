@@ -38,12 +38,12 @@ class SchemaStudio
         $this->properties = $properties;
         $this->corePath = SchemaStudioModxCompat::corePath($this->modx);
 
-        require_once $this->corePath . 'model/schemastudio/diagnostics.class.php';
-        require_once $this->corePath . 'model/schemastudio/config/templateconfig.class.php';
-        require_once $this->corePath . 'model/schemastudio/config/templategraph.class.php';
-        require_once $this->corePath . 'model/schemastudio/config/globalconfig.class.php';
-        require_once $this->corePath . 'model/schemastudio/config/globalgraph.class.php';
-        require_once $this->corePath . 'model/schemastudio/helpers/resourcehelper.class.php';
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/diagnostics.class.php');
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/config/templateconfig.class.php');
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/config/templategraph.class.php');
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/config/globalconfig.class.php');
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/config/globalgraph.class.php');
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/helpers/resourcehelper.class.php');
 
         $this->diagnostics = new SchemaStudioDiagnostics();
         $this->helper = new SchemaStudioResourceHelper($modx);
@@ -61,7 +61,8 @@ class SchemaStudio
                 if (!$this->helper->isPublic($target, $current->get('context_key'))) return '';
             }
         }
-        $result = $this->buildGraph();
+        $result = !empty($this->properties['managerPreview'])
+            ? $this->buildGraphForMode(null, null, null, false) : $this->buildGraph();
         if (empty($result['graph'])) {
             return '';
         }
@@ -89,6 +90,13 @@ class SchemaStudio
 
     public function buildGraph($resourceId = null, ?array $configOverride = null, ?array $globalOverride = null)
     {
+        $preview = !empty($this->properties['managerPreview']) && $this->modx->user
+            && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');
+        return $this->buildGraphForMode($resourceId, $configOverride, $globalOverride, $preview);
+    }
+
+    private function buildGraphForMode($resourceId, ?array $configOverride, ?array $globalOverride, bool $preview)
+    {
         $this->diagnostics = new SchemaStudioDiagnostics();
         $resourceId = $resourceId !== null ? (int)$resourceId : (int)$this->getOption('resourceId', 0);
         if ($resourceId <= 0 && $this->modx->resource instanceof SchemaStudioResourceBase) {
@@ -105,17 +113,17 @@ class SchemaStudio
             return array('graph' => array(), 'diagnostics' => $this->diagnostics->toArray());
         }
 
-        $preview = !empty($this->properties['managerPreview']) && $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');
         if (!$preview && !$this->helper->isPublic($resource)) return array('graph'=>array(),'diagnostics'=>array());
+        $helper = $preview ? new SchemaStudioResourceHelper($this->modx, true) : $this->helper;
         try {
             $config = $configOverride !== null ? $configOverride : $this->loadResourceConfig($resourceId);
             if ($configOverride === null && $config === array()) {
                 $config = SchemaStudioTemplateConfig::load($this->modx, 'template', (int)$resource->get('template'));
             }
             if (isset($config['version']) && $config['version'] === '2.0') {
-                $builder = new SchemaStudioTemplateGraph($this->modx,$this->helper,$this->diagnostics,$preview);
+                $builder = new SchemaStudioTemplateGraph($this->modx,$helper,$this->diagnostics,$preview);
                 $result = $builder->build($resource,$config);
-                $result['graph']=$this->appendGlobals($result['graph'],$resource,$globalOverride);
+                $result['graph']=$this->appendGlobals($result['graph'],$resource,$globalOverride,$preview);
                 $result['diagnostics']=$this->diagnostics->toArray();
                 return $result;
             }
@@ -134,7 +142,7 @@ class SchemaStudio
             if (empty($blocks[$blockName]['enabled'])) {
                 continue;
             }
-            $block = $this->loadBlock($blockName);
+            $block = $preview ? $this->createBlock($blockName, $helper) : $this->loadBlock($blockName);
             if (!$block) {
                 $this->diagnostics->warning($blockName, 'Класс блока не найден.');
                 continue;
@@ -147,17 +155,16 @@ class SchemaStudio
             }
         }
 
-        return array('graph' => $this->appendGlobals($graph,$resource,$globalOverride), 'diagnostics' => $this->diagnostics->toArray());
+        return array('graph' => $this->appendGlobals($graph,$resource,$globalOverride,$preview), 'diagnostics' => $this->diagnostics->toArray());
     }
 
-    private function appendGlobals(array $graph,$resource,?array $override)
+    private function appendGlobals(array $graph,$resource,?array $override,bool $preview)
     {
-        if (!$graph || !(int)$resource->get('published') || $resource->get('deleted') || $resource->get('privateweb') || !$resource->checkPolicy('view')) return $graph;
+        if (!$graph || !$this->helper->isPublic($resource)) return $graph;
         $key=(string)$resource->get('context_key');
         if ($key==='' || $key==='mgr') return $graph;
         try {
             // Overrides are accepted only in the authenticated manager preview path.
-            $preview=!empty($this->properties['managerPreview']) && $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');
             $c=$override!==null&&$preview?SchemaStudioGlobalConfig::validate($override):SchemaStudioGlobalConfig::load($this->modx,$key);
             if (!$c['enabled']) return $graph;
             if (!SchemaStudioGlobalConfig::context($this->modx,$key)) return $graph;
@@ -252,6 +259,11 @@ class SchemaStudio
 
     protected function loadBlock($name)
     {
+        return $this->createBlock($name, $this->helper);
+    }
+
+    private function createBlock($name, SchemaStudioResourceHelper $helper)
+    {
         $map = array(
             'WebPage' => array('file' => 'webpage.class.php', 'class' => 'SchemaStudioWebPageBlock'),
             'Breadcrumbs' => array('file' => 'breadcrumbs.class.php', 'class' => 'SchemaStudioBreadcrumbsBlock'),
@@ -263,14 +275,14 @@ class SchemaStudio
         if (!isset($map[$name])) {
             return null;
         }
-        require_once $this->corePath . 'model/schemastudio/blocks/blockinterface.class.php';
-        require_once $this->corePath . 'model/schemastudio/blocks/baseblock.class.php';
-        if ($name === 'CompanyServices') require_once $this->corePath . 'model/schemastudio/blocks/relatedservices.class.php';
-        require_once $this->corePath . 'model/schemastudio/blocks/' . $map[$name]['file'];
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/blocks/blockinterface.class.php');
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/blocks/baseblock.class.php');
+        if ($name === 'CompanyServices') require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/blocks/relatedservices.class.php');
+        require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/blocks/' . $map[$name]['file']);
         if (!class_exists($map[$name]['class'])) {
             return null;
         }
         $class = $map[$name]['class'];
-        return new $class($this->modx, $this->helper, $this->diagnostics);
+        return new $class($this->modx, $helper, $this->diagnostics);
     }
 }
