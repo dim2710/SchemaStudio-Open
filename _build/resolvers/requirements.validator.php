@@ -28,18 +28,26 @@ if (!$ssModx) {
 
 if ($ssInstalling) {
     $ssVersion = $ssModx->getVersionData();
+    $ssSupports = static function ($modxVersion, $phpVersion) {
+        $modxVersion = (string)$modxVersion;
+        if (preg_match('/^(?:2\.8|3\.[0-9]+)\.[0-9]+(?:-[a-zA-Z0-9.]+)?$/D', $modxVersion) !== 1) {
+            return false;
+        }
+        if (strpos($modxVersion, '2.8.') === 0) {
+            return version_compare($modxVersion, '2.8.6', '>=') &&
+                version_compare($phpVersion, '7.4.0', '>=');
+        }
+        return version_compare($modxVersion, '3.0.4', '>=') &&
+            version_compare($phpVersion, '8.1.0', '>=');
+    };
 
-    if (version_compare(PHP_VERSION, '7.4.0', '<') ||
+    if (!$ssSupports($ssVersion['full_version'] ?? '', PHP_VERSION) ||
         !extension_loaded('json') ||
-        !extension_loaded('pdo_mysql') ||
-        !preg_match(
-            '/^(?:2\.8\.|3\.)/',
-            (string)($ssVersion['full_version'] ?? '')
-        )) {
+        !extension_loaded('pdo_mysql')) {
 
         $ssModx->log(
             1,
-            '[SchemaStudio] Requires MODX 2.8.x or 3.x and PHP 7.4+.'
+            '[SchemaStudio] Requires MODX 2.8.6+ (2.8 branch) with PHP 7.4+, or MODX 3.0.4+ (3.x) with PHP 8.1+, and JSON/PDO MySQL.'
         );
 
         return false;

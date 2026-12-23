@@ -55,7 +55,16 @@ final class SchemaStudioRuntime {
 
     /** Check the configured minimum version policy, not the tested compatibility matrix. */
     public static function supported($modxVersion, $phpVersion = PHP_VERSION) {
-        return version_compare($phpVersion, '7.4.0', '>=') && preg_match('/^(?:2\.8\.|3\.)/', (string)$modxVersion) === 1;
+        $modxVersion = (string)$modxVersion;
+        if (preg_match('/^(?:2\.8|3\.[0-9]+)\.[0-9]+(?:-[a-zA-Z0-9.]+)?$/D', $modxVersion) !== 1) {
+            return false;
+        }
+        if (strpos($modxVersion, '2.8.') === 0) {
+            return version_compare($modxVersion, '2.8.6', '>=') &&
+                version_compare($phpVersion, '7.4.0', '>=');
+        }
+        return version_compare($modxVersion, '3.0.4', '>=') &&
+            version_compare($phpVersion, '8.1.0', '>=');
     }
     /** Resolve the configured automatic or manual output mode. */
     public static function mode($modx) {
