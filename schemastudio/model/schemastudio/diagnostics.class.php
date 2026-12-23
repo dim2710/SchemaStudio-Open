@@ -11,32 +11,26 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-class SchemaStudioDiagnostics
-{
+class SchemaStudioDiagnostics {
     protected $items = array();
 
-    public function success($block, $message, array $context = array())
-    {
+    public function success($block, $message, array $context = array()) {
         $this->add('success', $block, $message, $context);
     }
 
-    public function info($block, $message, array $context = array())
-    {
+    public function info($block, $message, array $context = array()) {
         $this->add('info', $block, $message, $context);
     }
 
-    public function warning($block, $message, array $context = array())
-    {
+    public function warning($block, $message, array $context = array()) {
         $this->add('warning', $block, $message, $context);
     }
 
-    public function error($block, $message, array $context = array())
-    {
+    public function error($block, $message, array $context = array()) {
         $this->add('error', $block, $message, $context);
     }
 
-    protected function add($level, $block, $message, array $context = array())
-    {
+    protected function add($level, $block, $message, array $context = array()) {
         $this->items[] = array(
             'level' => $level,
             'block' => $block,
@@ -45,13 +39,11 @@ class SchemaStudioDiagnostics
         );
     }
 
-    public function toArray()
-    {
+    public function toArray() {
         return $this->items;
     }
 
-    public function toHtmlComment()
-    {
+    public function toHtmlComment() {
         $lines = array('SchemaStudio diagnostics:');
         foreach ($this->items as $item) {
             $lines[] = strtoupper($item['level']) . ' ' . $item['block'] . ': ' . $item['message'];

@@ -11,10 +11,8 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-class SchemaStudioCompanyServicesBlock extends SchemaStudioRelatedServicesBlock
-{
-    public function build(SchemaStudioResourceBase $resource, array $config)
-    {
+class SchemaStudioCompanyServicesBlock extends SchemaStudioRelatedServicesBlock {
+    public function build(SchemaStudioResourceBase $resource, array $config) {
         $nodes = parent::build($resource, $config);
         if (!empty($nodes[0])) {
             $nodes[0]['@type'] = 'OfferCatalog';

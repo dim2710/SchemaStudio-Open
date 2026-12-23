@@ -12,14 +12,19 @@ if (PHP_SAPI !== 'cli' && (
 
 
 require_once dirname(__DIR__) . "/index.class.php";
+/** Entry point for the central SchemaStudio manager page. */
 class SchemaStudioHomeManagerController extends SchemaStudioManagerController {
-    public function getPageTitle(){return 'SchemaStudio';}
-    public function loadCustomCssJs(){
+    /** Return the manager page title. */
+    public function getPageTitle() {return 'SchemaStudio';}
+    /** Register versioned assets and the escaped client bootstrap configuration. */
+    public function loadCustomCssJs() {
         $url=SchemaStudioModxCompat::assetsUrl($this->modx); $info=require dirname(__DIR__).'/version.php'; $version=$info['version'].'-'.$info['release'];
         $this->addCss($url.'mgr/css/studio.css?v='.rawurlencode($version));
         $this->addHtml('<script>window.SchemaStudioCMP='.json_encode(array('connector'=>$url.'connector.php','version'=>$version,'resource_id'=>isset($_GET['resource_id'])?(int)$_GET['resource_id']:0),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';</script>');
         $this->addJavascript($url.'mgr/js/studio.js?v='.rawurlencode($version));
     }
-    public function process(array $scriptProperties=array()){}
-    public function getTemplateFile(){return dirname(__DIR__).'/templates/home.tpl';}
+    /** MODX lifecycle hook; data is loaded through the authorized connector. */
+    public function process(array $scriptProperties=array()) {}
+    /** Return the component manager template path. */
+    public function getTemplateFile() {return dirname(__DIR__).'/templates/home.tpl';}
 }

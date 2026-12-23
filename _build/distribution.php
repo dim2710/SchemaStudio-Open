@@ -45,7 +45,7 @@ try {
     }
     $package = realpath($argv[2]);
     $key = realpath($argv[3]);
-    if (!$package || !is_file($package) || !preg_match('/^schemastudio-[0-9]+\.[0-9]+\.[0-9]+-pl[0-9]+\.transport\.zip$/D', basename($package))
+    if (!$package || !is_file($package) || !preg_match('/^schemastudio-[0-9]+\.[0-9]+\.[0-9]+-pl[0-9]*\.transport\.zip$/D', basename($package))
         || !$key || !is_file($key)) throw new RuntimeException('Expected a SchemaStudio transport and an existing key file.');
     $hash = hash_file('sha256', $package);
     if ($hash === false) throw new RuntimeException('Cannot hash the transport.');

@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli' && (
 
 /**
  * SchemaStudio snippet
- * Autonomous JSON-LD generator configured from the resource "Микроразметка" tab.
+ * Manual JSON-LD output using the central manager configuration and resource inheritance.
  *
  * @package schemastudio
  */

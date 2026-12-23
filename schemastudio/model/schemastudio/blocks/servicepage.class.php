@@ -13,10 +13,8 @@ if (PHP_SAPI !== 'cli' && (
 
 require_once dirname(__DIR__).'/price.class.php';
 
-class SchemaStudioServicePageBlock extends SchemaStudioBaseBlock
-{
-    public function build(SchemaStudioResourceBase $resource, array $config)
-    {
+class SchemaStudioServicePageBlock extends SchemaStudioBaseBlock {
+    public function build(SchemaStudioResourceBase $resource, array $config) {
         if (!$this->isEnabled($config)) {
             $this->diagnostics->info('ServicePage', 'Блок отключён.');
             return array();

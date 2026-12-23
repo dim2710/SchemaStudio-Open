@@ -13,29 +13,25 @@ if (PHP_SAPI !== 'cli' && (
 
 require_once dirname(__DIR__,3).'/compatibility.php';
 SchemaStudioModxCompat::bind('SchemaStudioProcessorBase','modProcessor','MODX\Revolution\Processors\Processor');
-abstract class SchemaStudioResourceConfigProcessor extends SchemaStudioProcessorBase
-{
+abstract class SchemaStudioResourceConfigProcessor extends SchemaStudioProcessorBase {
     protected $corePath;
     protected $table;
 
     public function checkPermissions() { return $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr'); }
 
-    public function initialize()
-    {
+    public function initialize() {
         $this->corePath = SchemaStudioModxCompat::corePath($this->modx);
         $this->table = $this->modx->getOption('table_prefix') . 'schemastudio_resource_configs';
         return true;
     }
 
-    protected function getDefaultConfig()
-    {
+    protected function getDefaultConfig() {
         require_once SchemaStudioModxCompat::coreFile($this->corePath, 'model/schemastudio/schemastudio.class.php');
         $studio = new SchemaStudio($this->modx, array());
         return $studio->defaultConfig();
     }
 
-    protected function validateResourceId()
-    {
+    protected function validateResourceId() {
         $resourceId = (int)$this->getProperty('resource_id');
         if ($resourceId <= 0) {
             $resourceId = (int)$this->getProperty('resourceId');
@@ -47,8 +43,7 @@ abstract class SchemaStudioResourceConfigProcessor extends SchemaStudioProcessor
         return $resource ? $resourceId : 0;
     }
 
-    protected function fetchConfig($resourceId)
-    {
+    protected function fetchConfig($resourceId) {
         $sql = 'SELECT * FROM ' . $this->table . ' WHERE resource_id = ' . (int)$resourceId . ' LIMIT 1';
         $stmt = $this->modx->query($sql);
         if (!$stmt) {

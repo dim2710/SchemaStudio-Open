@@ -11,10 +11,8 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-class SchemaStudioWebPageBlock extends SchemaStudioBaseBlock
-{
-    public function build(SchemaStudioResourceBase $resource, array $config)
-    {
+class SchemaStudioWebPageBlock extends SchemaStudioBaseBlock {
+    public function build(SchemaStudioResourceBase $resource, array $config) {
         if (!$this->isEnabled($config)) {
             $this->diagnostics->info('WebPage', 'Блок отключён.');
             return array();

@@ -1,4 +1,4 @@
-# SchemaStudio 0.2.6-pl15
+# SchemaStudio 0.2.7-pl
 
 Structured data and JSON-LD management for MODX Revolution.
 
@@ -6,7 +6,7 @@ Structured data and JSON-LD management for MODX Revolution.
 
 ## Status
 
-Beta release. Test on a staging installation before production use.
+Release candidate documentation. Test on a staging installation before production use.
 
 ## Features
 
@@ -17,9 +17,7 @@ Beta release. Test on a staging installation before production use.
 
 ## Compatibility
 
-The PL14 development baseline was tested on MODX 2.8.8
-and MODX 3.2.4. This does not guarantee compatibility
-with every MODX or PHP version.
+The component checks MODX 2.8.x/3.x, PHP 7.4+, JSON and PDO MySQL at runtime/installation as applicable. These are program requirements, not a fully tested compatibility matrix. Follow the CMS PHP requirements and validate the exact transport on your staging site.
 
 ## Installation
 
@@ -32,6 +30,8 @@ Use the normal upgrade procedure when updating.
 - [Usage](schemastudio/docs/usage.md)
 - [Global settings](schemastudio/docs/global-settings.md)
 - [Changelog](schemastudio/docs/changelog.md)
+- [Installation and recovery (Russian)](schemastudio/docs/install-recovery.md)
+- [Distribution verification](VERIFY.md)
 
 ## License
 

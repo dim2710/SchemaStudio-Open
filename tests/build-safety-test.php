@@ -4,8 +4,9 @@ require __DIR__.'/../_build/build.config.php';
 function ssCheck($ok,$msg){if(!$ok)throw new RuntimeException($msg);echo 'PASS '.$msg.PHP_EOL;}
 $signature=PKG_VERSION.'-'.PKG_RELEASE;
 ssCheck(preg_match('/^\d+\.\d+\.\d+$/D',PKG_VERSION)===1,'valid package version');
-ssCheck(preg_match('/^pl([1-9]\d*)$/D',PKG_RELEASE,$release)===1,'valid package release');
-ssCheck(version_compare($signature,PKG_VERSION.'-pl'.((int)$release[1]-1),'>'),'unique signature newer by PHP version_compare');
+ssCheck(PKG_RELEASE === 'pl', 'valid public package release');
+ssCheck(version_compare($signature, '0.2.6-pl15', '>'), 'signature newer than published legacy PL15');
+ssCheck(version_compare('0.2.6-pl', '0.2.6-pl15', '<'), 'removing legacy suffix alone is not an upgrade');
 $dir=sys_get_temp_dir().'/ss-build-guard-'.bin2hex(random_bytes(6));
 mkdir($dir,0700);
 function cmdRun($cmd){exec($cmd.' 2>&1',$out,$code);return [$code,implode("\n",$out)];}

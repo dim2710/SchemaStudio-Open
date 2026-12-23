@@ -13,10 +13,8 @@ if (PHP_SAPI !== 'cli' && (
 
 require_once dirname(__DIR__).'/price.class.php';
 
-class SchemaStudioRelatedServicesBlock extends SchemaStudioBaseBlock
-{
-    public function build(SchemaStudioResourceBase $resource, array $config)
-    {
+class SchemaStudioRelatedServicesBlock extends SchemaStudioBaseBlock {
+    public function build(SchemaStudioResourceBase $resource, array $config) {
         if (!$this->isEnabled($config)) {
             $this->diagnostics->info('RelatedServices', 'Блок отключён.');
             return array();

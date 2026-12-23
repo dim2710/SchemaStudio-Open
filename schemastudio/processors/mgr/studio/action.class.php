@@ -14,157 +14,157 @@ if (PHP_SAPI !== 'cli' && (
 require_once dirname(__DIR__,3).'/compatibility.php';
 SchemaStudioModxCompat::bind('SchemaStudioProcessorBase','modProcessor','MODX\Revolution\Processors\Processor');
 class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
-    public function checkPermissions(){return $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');}
-    public function process(){
+    public function checkPermissions() {return $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');}
+    public function process() {
         $path=SchemaStudioModxCompat::corePath($this->modx);
         require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/schemastudio.class.php');
         $studio=new SchemaStudio($this->modx,array('managerPreview'=>true));
         require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/runtime.class.php');
         require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/config/transfer.class.php');
         $op=$this->getProperty('op');$tid=(int)$this->getProperty('template_id');$rid=(int)$this->getProperty('resource_id');
-        try{
-            if(!$this->checkPermissions())return $this->failure('Недостаточно прав.');
-            if(in_array($op,['save','reset','global_save','settings_save'],true) && (isset($_SERVER['REQUEST_METHOD']) || PHP_SAPI!=='cli') && ($_SERVER['REQUEST_METHOD']??'')!=='POST')return $this->failure('Для изменения настроек требуется POST.');
-            if(strpos((string)$op,'global_')===0)return $this->globalAction($op,$studio);
-            if($op==='overview')return $this->overview();
-            if($op==='directory')return $this->directory();
-            if($op==='settings_save')return $this->saveSettings();
-            if($op==='environment') return $this->success('',SchemaStudioRuntime::environment($this->modx));
-            if($op==='init'){
+        try {
+            if (!$this->checkPermissions())return $this->failure('Недостаточно прав.');
+            if (in_array($op,['save','reset','global_save','settings_save'],true) && (isset($_SERVER['REQUEST_METHOD']) || PHP_SAPI!=='cli') && ($_SERVER['REQUEST_METHOD']??'')!=='POST')return $this->failure('Для изменения настроек требуется POST.');
+            if (strpos((string)$op,'global_')===0)return $this->_globalAction($op,$studio);
+            if ($op==='overview')return $this->_overview();
+            if ($op==='directory')return $this->_directory();
+            if ($op==='settings_save')return $this->_saveSettings();
+            if ($op==='environment') return $this->success('',SchemaStudioRuntime::environment($this->modx));
+            if ($op==='init') {
                 $templates=array(array('id'=>0,'name'=>'Без шаблона'));
-                $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplate'));$q->sortby('templatename','ASC');foreach($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplate'),$q) as $t)$templates[]=array('id'=>(int)$t->get('id'),'name'=>$t->get('templatename'));
-                $allTvs=array();$tvq=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplateVar'));$tvq->sortby('name','ASC');foreach($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVar'),$tvq) as $tv)$allTvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));
+                $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplate'));$q->sortby('templatename','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplate'),$q) as $t)$templates[]=array('id'=>(int)$t->get('id'),'name'=>$t->get('templatename'));
+                $allTvs=array();$tvq=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplateVar'));$tvq->sortby('name','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVar'),$tvq) as $tv)$allTvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));
                 $initial=$rid?$this->modx->getObject(SchemaStudioModxCompat::model('modResource'),array('id'=>$rid,'deleted'=>0)):null;
-                return $this->success('',array('templates'=>$templates,'manifest'=>SchemaStudioTemplateConfig::manifest((string)$this->modx->getOption('schemastudio.default_currency',null,'RUB')),'fields'=>SchemaStudioTemplateConfig::fields(),'field_labels'=>SchemaStudioTemplateConfig::fieldLabels(),'all_tvs'=>$allTvs,'contexts'=>array_values(array_filter(array_map(function($c){return $c->get('key');},$this->modx->getCollection(SchemaStudioModxCompat::model('modContext'))),function($k){return $k!=='mgr';})),'initial_template'=>$initial?(int)$initial->get('template'):null));
+                return $this->success('',array('templates'=>$templates,'manifest'=>SchemaStudioTemplateConfig::manifest((string)$this->modx->getOption('schemastudio.default_currency',null,'RUB')),'fields'=>SchemaStudioTemplateConfig::fields(),'field_labels'=>SchemaStudioTemplateConfig::fieldLabels(),'all_tvs'=>$allTvs,'contexts'=>array_values(array_filter(array_map(function($c) {return $c->get('key');},$this->modx->getCollection(SchemaStudioModxCompat::model('modContext'))),function($k) {return $k!=='mgr';})),'initial_template'=>$initial?(int)$initial->get('template'):null));
             }
-            if($tid<0||($tid>0&&!$this->modx->getObject(SchemaStudioModxCompat::model('modTemplate'),$tid)))return $this->failure('Шаблон не найден.');
+            if ($tid<0||($tid>0&&!$this->modx->getObject(SchemaStudioModxCompat::model('modTemplate'),$tid)))return $this->failure('Шаблон не найден.');
             $resource=$rid?$this->modx->getObject(SchemaStudioModxCompat::model('modResource'),array('id'=>$rid,'template'=>$tid,'deleted'=>0)):null;
-            if($rid&&!$resource)return $this->failure('Ресурс не относится к выбранному шаблону.');
-            if($op==='load'){
+            if ($rid&&!$resource)return $this->failure('Ресурс не относится к выбранному шаблону.');
+            if ($op==='load') {
                 $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modResource'),array('template'=>$tid,'deleted'=>0));$q->sortby('id','ASC');$q->limit(200);
-                $resources=array();foreach($this->modx->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)$resources[]=array('id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle'),'context'=>$r->get('context_key'));
-                if($resource&&!in_array($rid,array_column($resources,'id'),true))$resources[]=array('id'=>$rid,'name'=>$resource->get('pagetitle'),'context'=>$resource->get('context_key'));
-                $tvs=array();foreach($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVarTemplate'),array('templateid'=>$tid)) as $link){$tv=$this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVar'),(int)$link->get('tmplvarid'));if($tv)$tvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));}
+                $resources=array();foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)$resources[]=array('id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle'),'context'=>$r->get('context_key'));
+                if ($resource&&!in_array($rid,array_column($resources,'id'),true))$resources[]=array('id'=>$rid,'name'=>$resource->get('pagetitle'),'context'=>$resource->get('context_key'));
+                $tvs=array();foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVarTemplate'),array('templateid'=>$tid)) as $link) {$tv=$this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVar'),(int)$link->get('tmplvarid'));if ($tv)$tvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));}
                 return $this->success('',array('config'=>SchemaStudioTemplateConfig::load($this->modx,'template',$tid)?:SchemaStudioTemplateConfig::emptyConfig(),'resources'=>$resources,'count'=>$this->modx->getCount(SchemaStudioModxCompat::model('modResource'),array('template'=>$tid,'deleted'=>0)),'tvs'=>$tvs));
             }
-            if($op==='search_resources'){
-                $term=trim((string)$this->getProperty('query',''));if(strlen($term)>200)return $this->failure('Слишком длинный запрос.');
+            if ($op==='search_resources') {
+                $term=trim((string)$this->getProperty('query',''));if (strlen($term)>200)return $this->failure('Слишком длинный запрос.');
                 $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modResource'));$q->where(array('deleted'=>0));
-                if($term!==''){$q->where(ctype_digit($term)?array('id'=>(int)$term):array('pagetitle:LIKE'=>'%'.$term.'%'));}
-                $q->sortby('id','ASC');$q->limit(51);$rows=array();foreach($this->modx->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $item){if(!$item->checkPolicy('view'))continue;$rows[]=array('id'=>(int)$item->get('id'),'name'=>$item->get('pagetitle'),'context'=>$item->get('context_key'),'published'=>(bool)$item->get('published'));}
+                if ($term!=='') {$q->where(ctype_digit($term)?array('id'=>(int)$term):array('pagetitle:LIKE'=>'%'.$term.'%'));}
+                $q->sortby('id','ASC');$q->limit(51);$rows=array();foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $item) {if (!$item->checkPolicy('view'))continue;$rows[]=array('id'=>(int)$item->get('id'),'name'=>$item->get('pagetitle'),'context'=>$item->get('context_key'),'published'=>(bool)$item->get('published'));}
                 return $this->success('',array('rows'=>array_slice($rows,0,50),'more'=>count($rows)>50));
             }
-            if($op==='resource'){
-                if(!$resource)return $this->failure('Выберите ресурс.');$cfg=SchemaStudioTemplateConfig::load($this->modx,'resource',$rid);
+            if ($op==='resource') {
+                if (!$resource)return $this->failure('Выберите ресурс.');$cfg=SchemaStudioTemplateConfig::load($this->modx,'resource',$rid);
                 return $this->success('',array('config'=>$cfg,'legacy'=>$cfg!==null&&(!isset($cfg['version'])||$cfg['version']!=='2.0')));
             }
-            if($op==='reset'){
-                if(!$resource)return $this->failure('Выберите ресурс.');$table=$this->modx->getOption('table_prefix').'schemastudio_resource_configs';if(!$this->modx->query('DELETE FROM '.$table.' WHERE resource_id='.$rid))return $this->failure('Не удалось удалить переопределение.');return $this->success();
+            if ($op==='reset') {
+                if (!$resource)return $this->failure('Выберите ресурс.');$table=$this->modx->getOption('table_prefix').'schemastudio_resource_configs';if (!$this->modx->query('DELETE FROM '.$table.' WHERE resource_id='.$rid))return $this->failure('Не удалось удалить переопределение.');return $this->success();
             }
-            if(in_array($op,array('export','import'),true)){
+            if (in_array($op,array('export','import'),true)) {
                 $scope=$this->getProperty('scope','template');
-                if(!in_array($scope,array('template','resource'),true)||($scope==='resource'&&!$resource))return $this->failure('Неверная область переноса.');
+                if (!in_array($scope,array('template','resource'),true)||($scope==='resource'&&!$resource))return $this->failure('Неверная область переноса.');
                 $raw=$this->getProperty('config_json','');
-                if(!is_string($raw)||strlen($raw)>262144)return $this->failure('Превышен размер файла.');
-                if($op==='export')return $this->success('',array('file'=>SchemaStudioConfigTransfer::pack(json_decode($raw,true,32),$scope)));
+                if (!is_string($raw)||strlen($raw)>262144)return $this->failure('Превышен размер файла.');
+                if ($op==='export')return $this->success('',array('file'=>SchemaStudioConfigTransfer::pack(json_decode($raw,true,32),$scope)));
                 $cfg=SchemaStudioConfigTransfer::unpack($raw,$scope);
                 return $this->success('',array('config'=>$cfg,'warnings'=>SchemaStudioConfigTransfer::warnings($this->modx,$cfg)));
             }
-            if(!in_array($op,array('save','preview'),true))return $this->failure('Неизвестная операция.');
-            $raw=$this->getProperty('config_json','');if(!is_string($raw)||strlen($raw)>262144)return $this->failure('Превышен размер конфигурации.');
+            if (!in_array($op,array('save','preview'),true))return $this->failure('Неизвестная операция.');
+            $raw=$this->getProperty('config_json','');if (!is_string($raw)||strlen($raw)>262144)return $this->failure('Превышен размер конфигурации.');
             $config=SchemaStudioTemplateConfig::validate(json_decode($raw,true,32),true);
-            if($op==='save'){
-                $scope=$this->getProperty('scope','template');if(!in_array($scope,array('template','resource'),true)||($scope==='resource'&&!$resource))return $this->failure('Неверная область сохранения.');
+            if ($op==='save') {
+                $scope=$this->getProperty('scope','template');if (!in_array($scope,array('template','resource'),true)||($scope==='resource'&&!$resource))return $this->failure('Неверная область сохранения.');
                 return $this->success('Сохранено',array('config'=>SchemaStudioTemplateConfig::save($this->modx,$scope,$scope==='resource'?$rid:$tid,$config)));
             }
-            if(!$resource)return $this->failure('Выберите тестовый ресурс.');
+            if (!$resource)return $this->failure('Выберите тестовый ресурс.');
             $result=$studio->buildGraph($rid,$config);return $this->success('',array('graph'=>array('@context'=>'https://schema.org','@graph'=>$result['graph']),'values'=>isset($result['values'])?$result['values']:array(),'diagnostics'=>$result['diagnostics'],'resource'=>array('id'=>$rid,'name'=>$resource->get('pagetitle'),'url'=>$this->modx->makeUrl($rid,$resource->get('context_key'),'','full'))));
-        }catch(InvalidArgumentException $e){return $this->failure($e->getMessage());}catch(Throwable $e){$this->modx->log(1,'[SchemaStudio] '.$e->getMessage());return $this->failure('Ошибка чтения или сохранения данных. Проверьте журнал MODX.');}
+        } catch (InvalidArgumentException $e) {return $this->failure($e->getMessage());} catch (Throwable $e) {$this->modx->log(1,'[SchemaStudio] '.$e->getMessage());return $this->failure('Ошибка чтения или сохранения данных. Проверьте журнал MODX.');}
     }
-    private function saveSettings(){
+    private function _saveSettings() {
         $raw=$this->getProperty('settings_json','');
-        if(!is_string($raw)||strlen($raw)>1024)return $this->failure('Некорректные настройки.');
+        if (!is_string($raw)||strlen($raw)>1024)return $this->failure('Некорректные настройки.');
         $c=json_decode($raw,true,4);
-        if(!is_array($c)||count($c)!==3||!isset($c['enabled'],$c['mode'],$c['currency'])||!is_bool($c['enabled'])||!in_array($c['mode'],['auto','manual'],true)||!is_string($c['currency'])||SchemaStudioRuntime::normalizeCurrency($c['currency'])===null)return $this->failure('Некорректные настройки.');
+        if (!is_array($c)||count($c)!==3||!isset($c['enabled'],$c['mode'],$c['currency'])||!is_bool($c['enabled'])||!in_array($c['mode'],['auto','manual'],true)||!is_string($c['currency'])||SchemaStudioRuntime::normalizeCurrency($c['currency'])===null)return $this->failure('Некорректные настройки.');
         $m=$this->modx;$class=SchemaStudioModxCompat::model('modSystemSetting');
         $c['currency']=SchemaStudioRuntime::normalizeCurrency($c['currency']);
         $values=['schemastudio.enabled'=>$c['enabled']?'1':'0','schemastudio.output_mode'=>$c['mode'],'schemastudio.default_currency'=>$c['currency']];
-        foreach($values as $key=>$value){$row=$m->getObject($class,['key'=>$key]);if(!$row||$row->get('namespace')!=='schemastudio')return $this->failure('Системные настройки SchemaStudio отсутствуют. Проверьте установку.');}
+        foreach ($values as $key=>$value) {$row=$m->getObject($class,['key'=>$key]);if (!$row||$row->get('namespace')!=='schemastudio')return $this->failure('Системные настройки SchemaStudio отсутствуют. Проверьте установку.');}
         $table=$m->getTableName($class);
         $sql='UPDATE '.$table.' SET `value`=CASE `key` WHEN ? THEN ? WHEN ? THEN ? WHEN ? THEN ? ELSE `value` END WHERE `namespace`=? AND `key` IN (?,?,?)';
-        $args=[];foreach($values as $key=>$value){$args[]=$key;$args[]=$value;}$args[]='schemastudio';$args=array_merge($args,array_keys($values));
-        $stmt=$m->prepare($sql);if(!$stmt||!$stmt->execute($args))throw new RuntimeException('Settings write failed');
+        $args=[];foreach ($values as $key=>$value) {$args[]=$key;$args[]=$value;}$args[]='schemastudio';$args=array_merge($args,array_keys($values));
+        $stmt=$m->prepare($sql);if (!$stmt||!$stmt->execute($args))throw new RuntimeException('Settings write failed');
         $stmt=$m->prepare('SELECT `key`, `value` FROM '.$table.' WHERE `namespace`=? AND `key` IN (?,?,?)');
-        if(!$stmt||!$stmt->execute(array_merge(['schemastudio'],array_keys($values))))throw new RuntimeException('Settings readback failed');
-        $stored=[];foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row)$stored[$row['key']]=(string)$row['value'];ksort($stored);ksort($values);
-        if($stored!==$values)throw new RuntimeException('Settings readback mismatch');
+        if (!$stmt||!$stmt->execute(array_merge(['schemastudio'],array_keys($values))))throw new RuntimeException('Settings readback failed');
+        $stored=[];foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row)$stored[$row['key']]=(string)$row['value'];ksort($stored);ksort($values);
+        if ($stored!==$values)throw new RuntimeException('Settings readback mismatch');
         $warnings=[];
-        try{if(!$m->getCacheManager()->refresh())$warnings[]='Настройки записаны. Очистите кэш MODX и проверьте публичную страницу.';}catch(Throwable $e){$warnings[]='Настройки записаны. Очистите кэш MODX и проверьте публичную страницу.';}
+        try {if (!$m->getCacheManager()->refresh())$warnings[]='Настройки записаны. Очистите кэш MODX и проверьте публичную страницу.';} catch (Throwable $e) {$warnings[]='Настройки записаны. Очистите кэш MODX и проверьте публичную страницу.';}
         return $this->success('Настройки сохранены.',['settings'=>$c,'warnings'=>$warnings]);
     }
-    private function storageTable($kind){
+    private function _storageTable($kind) {
         $prefix=$this->modx->getOption('table_prefix');
-        if(!is_string($prefix)||!preg_match('/^[a-zA-Z0-9_]*$/D',$prefix)||!in_array($kind,['template','resource','global'],true))throw new RuntimeException('Invalid storage table');
+        if (!is_string($prefix)||!preg_match('/^[a-zA-Z0-9_]*$/D',$prefix)||!in_array($kind,['template','resource','global'],true))throw new RuntimeException('Invalid storage table');
         return '`'.$prefix.'schemastudio_'.$kind.'_configs`';
     }
-    private function overview(){
+    private function _overview() {
         $m=$this->modx;$model=SchemaStudioModxCompat::model('modTemplate');$resource=SchemaStudioModxCompat::model('modResource');
         $templates=[['id'=>0,'name'=>'Без шаблона']];$q=$m->newQuery($model);$q->sortby('templatename','ASC');
-        foreach($m->getCollection($model,$q) as $t)$templates[]=['id'=>(int)$t->get('id'),'name'=>$t->get('templatename')];
+        foreach ($m->getCollection($model,$q) as $t)$templates[]=['id'=>(int)$t->get('id'),'name'=>$t->get('templatename')];
         $configured=0;
-        foreach($templates as &$t){$c=SchemaStudioTemplateConfig::load($m,'template',$t['id']);$t['enabled']=!empty($c['enabled']);$t['blocks']=isset($c['blocks'])&&is_array($c['blocks'])?count($c['blocks']):0;$t['count']=$m->getCount($resource,['template'=>$t['id'],'deleted'=>0]);if($t['enabled'])$configured++;}unset($t);
-        $counts=[];foreach(['resource','global'] as $kind){$stmt=$m->query('SELECT COUNT(*) FROM '.$this->storageTable($kind).($kind==='global'?' WHERE enabled=1':''));if(!$stmt)throw new RuntimeException('Summary query failed');$counts[$kind]=(int)$stmt->fetchColumn();}
+        foreach ($templates as &$t) {$c=SchemaStudioTemplateConfig::load($m,'template',$t['id']);$t['enabled']=!empty($c['enabled']);$t['blocks']=isset($c['blocks'])&&is_array($c['blocks'])?count($c['blocks']):0;$t['count']=$m->getCount($resource,['template'=>$t['id'],'deleted'=>0]);if ($t['enabled'])$configured++;}unset($t);
+        $counts=[];foreach (['resource','global'] as $kind) {$stmt=$m->query('SELECT COUNT(*) FROM '.$this->_storageTable($kind).($kind==='global'?' WHERE enabled=1':''));if (!$stmt)throw new RuntimeException('Summary query failed');$counts[$kind]=(int)$stmt->fetchColumn();}
         return $this->success('', ['templates'=>$templates,'configured'=>$configured,'overrides'=>$counts['resource'],'globals'=>$counts['global'],'mode'=>SchemaStudioRuntime::mode($m),'enabled'=>(bool)$m->getOption('schemastudio.enabled',null,false)]);
     }
-    private function directory(){
+    private function _directory() {
         $m=$this->modx;$model=SchemaStudioModxCompat::model('modResource');$term=trim((string)$this->getProperty('query',''));$context=(string)$this->getProperty('context_filter','');$template=(string)$this->getProperty('template_filter','');$filter=$this->getProperty('config_filter','all');$offset=max(0,(int)$this->getProperty('offset',0));
-        if(strlen($term)>200||strlen($context)>100||($template!==''&&!ctype_digit($template))||!in_array($filter,['all','individual','inherit'],true)||$offset>1000000)return $this->failure('Некорректный фильтр.');
+        if (strlen($term)>200||strlen($context)>100||($template!==''&&!ctype_digit($template))||!in_array($filter,['all','individual','inherit'],true)||$offset>1000000)return $this->failure('Некорректный фильтр.');
         $q=$m->newQuery($model);$q->where(['deleted'=>0]);
-        if($term!=='')$q->where(ctype_digit($term)?['id'=>(int)$term]:['pagetitle:LIKE'=>'%'.$term.'%']);
-        if($context!=='')$q->where(['context_key'=>$context]);if($template!=='')$q->where(['template'=>(int)$template]);
-        if($filter!=='all')$q->where('id '.($filter==='inherit'?'NOT IN':'IN').' (SELECT resource_id FROM '.$this->storageTable('resource').')');
+        if ($term!=='')$q->where(ctype_digit($term)?['id'=>(int)$term]:['pagetitle:LIKE'=>'%'.$term.'%']);
+        if ($context!=='')$q->where(['context_key'=>$context]);if ($template!=='')$q->where(['template'=>(int)$template]);
+        if ($filter!=='all')$q->where('id '.($filter==='inherit'?'NOT IN':'IN').' (SELECT resource_id FROM '.$this->_storageTable('resource').')');
         $q->sortby('id','ASC');$q->limit(51,$offset);$rows=[];$seen=0;
-        foreach($m->getCollection($model,$q) as $r){$seen++;if($seen>50||!$r->checkPolicy('view'))continue;$id=(int)$r->get('id');$rows[]=['id'=>$id,'name'=>$r->get('pagetitle'),'context'=>$r->get('context_key'),'template'=>(int)$r->get('template'),'published'=>(bool)$r->get('published'),'individual'=>SchemaStudioTemplateConfig::load($m,'resource',$id)!==null];}
+        foreach ($m->getCollection($model,$q) as $r) {$seen++;if ($seen>50||!$r->checkPolicy('view'))continue;$id=(int)$r->get('id');$rows[]=['id'=>$id,'name'=>$r->get('pagetitle'),'context'=>$r->get('context_key'),'template'=>(int)$r->get('template'),'published'=>(bool)$r->get('published'),'individual'=>SchemaStudioTemplateConfig::load($m,'resource',$id)!==null];}
         return $this->success('', ['rows'=>$rows,'more'=>$seen>50]);
     }
-    private function globalAction($op,$studio){
+    private function _globalAction($op,$studio) {
         $m=$this->modx;
-        if($op==='global_contexts'){
-            $contexts=[];foreach($m->getCollection(SchemaStudioModxCompat::model('modContext')) as $c){$key=$c->get('key');if($key==='mgr')continue;$contexts[]=['key'=>$key,'name'=>$c->get('name')?:$key];}
+        if ($op==='global_contexts') {
+            $contexts=[];foreach ($m->getCollection(SchemaStudioModxCompat::model('modContext')) as $c) {$key=$c->get('key');if ($key==='mgr')continue;$contexts[]=['key'=>$key,'name'=>$c->get('name')?:$key];}
             return $this->success('', ['contexts'=>$contexts,'defaults'=>SchemaStudioGlobalConfig::defaults(),'sources'=>SchemaStudioGlobalConfig::sourceOptions()]);
         }
         $key=$this->getProperty('context_key','');
-        if(!SchemaStudioGlobalConfig::context($m,$key))return $this->failure('Контекст не найден или недоступен.');
-        if($op==='global_load'){
+        if (!SchemaStudioGlobalConfig::context($m,$key))return $this->failure('Контекст не найден или недоступен.');
+        if ($op==='global_load') {
             $q=$m->newQuery(SchemaStudioModxCompat::model('modResource'),['context_key'=>$key,'deleted'=>0,'published'=>1]);$q->sortby('id','ASC');$q->limit(200);
-            $helper=new SchemaStudioResourceHelper($m);$resources=[];foreach($m->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)if($helper->isPublic($r,$key))$resources[]=['id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle')];
-            $settings=[];foreach(['site_url','site_name','cultureKey'] as $name)$settings[$name]=SchemaStudioGlobalConfig::setting($m,$key,$name);
+            $helper=new SchemaStudioResourceHelper($m);$resources=[];foreach ($m->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)if ($helper->isPublic($r,$key))$resources[]=['id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle')];
+            $settings=[];foreach (['site_url','site_name','cultureKey'] as $name)$settings[$name]=SchemaStudioGlobalConfig::setting($m,$key,$name);
             return $this->success('', ['config'=>SchemaStudioGlobalConfig::load($m,$key),'resources'=>$resources,'settings'=>$settings]);
         }
         $raw=$this->getProperty('config_json','');
-        if($op==='global_import')return $this->success('', ['config'=>SchemaStudioGlobalConfig::unpack($raw),'warnings'=>['Проверьте вручную заданные URL, адрес и контакты перед сохранением.']]);
+        if ($op==='global_import')return $this->success('', ['config'=>SchemaStudioGlobalConfig::unpack($raw),'warnings'=>['Проверьте вручную заданные URL, адрес и контакты перед сохранением.']]);
         $c=SchemaStudioGlobalConfig::decode($raw);
-        if($op==='global_export')return $this->success('', ['file'=>SchemaStudioGlobalConfig::pack($c)]);
-        if($op==='global_save'){
-            $c=SchemaStudioGlobalConfig::save($m,$key,$c);$warnings=$this->globalCollisionWarnings($key,$c);
-            try{if(!$m->getCacheManager()->refresh(['resource'=>[]]))$warnings[]='Не удалось подтвердить очистку кэша ресурсов. Очистите кэш MODX вручную.';}catch(Throwable $e){$warnings[]='Очистите кэш MODX вручную.';}
+        if ($op==='global_export')return $this->success('', ['file'=>SchemaStudioGlobalConfig::pack($c)]);
+        if ($op==='global_save') {
+            $c=SchemaStudioGlobalConfig::save($m,$key,$c);$warnings=$this->_globalCollisionWarnings($key,$c);
+            try {if (!$m->getCacheManager()->refresh(['resource'=>[]]))$warnings[]='Не удалось подтвердить очистку кэша ресурсов. Очистите кэш MODX вручную.';} catch (Throwable $e) {$warnings[]='Очистите кэш MODX вручную.';}
             return $this->success('Сохранено',['config'=>$c,'warnings'=>$warnings]);
         }
-        if($op==='global_preview'){
+        if ($op==='global_preview') {
             $id=(int)$this->getProperty('global_resource_id');$r=$m->getObject(SchemaStudioModxCompat::model('modResource'),['id'=>$id,'context_key'=>$key,'deleted'=>0,'published'=>1]);
-            if(!(new SchemaStudioResourceHelper($m))->isPublic($r,$key))return $this->failure('Выберите публичный ресурс этого контекста.');
-            $result=$studio->buildGraph($id,null,$c);return $this->success('', ['graph'=>['@context'=>'https://schema.org','@graph'=>$result['graph']],'diagnostics'=>$result['diagnostics'],'warnings'=>$this->globalCollisionWarnings($key,$c),'resource'=>['id'=>$id,'name'=>$r->get('pagetitle'),'url'=>$m->makeUrl($id,$key,'','full')]]);
+            if (!(new SchemaStudioResourceHelper($m))->isPublic($r,$key))return $this->failure('Выберите публичный ресурс этого контекста.');
+            $result=$studio->buildGraph($id,null,$c);return $this->success('', ['graph'=>['@context'=>'https://schema.org','@graph'=>$result['graph']],'diagnostics'=>$result['diagnostics'],'warnings'=>$this->_globalCollisionWarnings($key,$c),'resource'=>['id'=>$id,'name'=>$r->get('pagetitle'),'url'=>$m->makeUrl($id,$key,'','full')]]);
         }
         return $this->failure('Неизвестная операция.');
     }
 
-    private function globalCollisionWarnings($key,$config){
-        if(!$config['enabled'])return [];
+    private function _globalCollisionWarnings($key,$config) {
+        if (!$config['enabled'])return [];
         $m=$this->modx;$warnings=[];
-        try{
-            $base=SchemaStudioGlobalGraph::base($config['base']?:SchemaStudioGlobalConfig::setting($m,$key,'site_url'));if(!$base)return ['Не задан безопасный канонический URL контекста.'];
-            foreach($m->getCollection(SchemaStudioModxCompat::model('modContext')) as $ctx){$other=$ctx->get('key');if($other===$key||$other==='mgr')continue;$c=SchemaStudioGlobalConfig::load($m,$other);if(!$c['enabled'])continue;$url=SchemaStudioGlobalGraph::base($c['base']?:SchemaStudioGlobalConfig::setting($m,$other,'site_url'));if($base===$url)$warnings[]='Совпадает канонический URL контекста '.$other.'. Возможна коллизия глобальных ID.';}
-        }catch(Throwable $e){$warnings[]='Не удалось проверить коллизии между контекстами.';}
+        try {
+            $base=SchemaStudioGlobalGraph::base($config['base']?:SchemaStudioGlobalConfig::setting($m,$key,'site_url'));if (!$base)return ['Не задан безопасный канонический URL контекста.'];
+            foreach ($m->getCollection(SchemaStudioModxCompat::model('modContext')) as $ctx) {$other=$ctx->get('key');if ($other===$key||$other==='mgr')continue;$c=SchemaStudioGlobalConfig::load($m,$other);if (!$c['enabled'])continue;$url=SchemaStudioGlobalGraph::base($c['base']?:SchemaStudioGlobalConfig::setting($m,$other,'site_url'));if ($base===$url)$warnings[]='Совпадает канонический URL контекста '.$other.'. Возможна коллизия глобальных ID.';}
+        } catch (Throwable $e) {$warnings[]='Не удалось проверить коллизии между контекстами.';}
         return $warnings;
     }
 

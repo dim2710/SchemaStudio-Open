@@ -11,10 +11,8 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-class SchemaStudioBreadcrumbsBlock extends SchemaStudioBaseBlock
-{
-    public function build(SchemaStudioResourceBase $resource, array $config)
-    {
+class SchemaStudioBreadcrumbsBlock extends SchemaStudioBaseBlock {
+    public function build(SchemaStudioResourceBase $resource, array $config) {
         if (!$this->isEnabled($config)) {
             $this->diagnostics->info('Breadcrumbs', 'Блок отключён.');
             return array();

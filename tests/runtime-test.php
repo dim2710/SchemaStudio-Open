@@ -2,6 +2,20 @@
 if (PHP_SAPI !== "cli") { http_response_code(403); exit("CLI only"); }
 require dirname(__DIR__).'/schemastudio/model/schemastudio/runtime.class.php';
 function expect($ok,$msg){if(!$ok)throw new RuntimeException($msg);echo 'PASS '.$msg.PHP_EOL;}
+$versionInfo = require dirname(__DIR__) . '/schemastudio/version.php';
+$versionProbe = new class {
+    public function getVersionData() {
+        return array('full_version' => '2.8.8-pl');
+    }
+    public function getOption($key, $options = null, $default = null) {
+        return $key === 'table_prefix' ? 'modx_' : $default;
+    }
+    public function query($sql) {
+        return true;
+    }
+};
+$environment = SchemaStudioRuntime::environment($versionProbe);
+expect($environment['version'] === $versionInfo['version'] . '-' . $versionInfo['release'], 'environment reads canonical version');
 $markup='<script type="application/ld+json">{"@context":"https://schema.org"}</script>';
 $render=function()use($markup){return $markup;};
 $html='<!doctype html><html><head><title>Test</title></head><body>Body</body></html>';

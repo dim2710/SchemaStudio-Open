@@ -13,8 +13,12 @@ if (PHP_SAPI !== 'cli' && (
 
 require_once __DIR__.'/compatibility.php';
 SchemaStudioModxCompat::bind('SchemaStudioControllerBase','modExtraManagerController','MODX\Revolution\modExtraManagerController');
+/** Shared manager controller and administrative access boundary. */
 abstract class SchemaStudioManagerController extends SchemaStudioControllerBase {
-    public function checkPermissions(){return $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');}
-    public function getLanguageTopics(){return array('schemastudio:default');}
+    /** Require a sudo user with an active manager session. */
+    public function checkPermissions() {return $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');}
+    /** Load the component lexicon topic. */
+    public function getLanguageTopics() {return array('schemastudio:default');}
 }
-class IndexManagerController extends SchemaStudioManagerController {public static function getDefaultController(){return 'home';}}
+/** MODX-required index controller; the integration class name is intentional. */
+class IndexManagerController extends SchemaStudioManagerController {public static function getDefaultController() {return 'home';}}

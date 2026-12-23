@@ -19,8 +19,7 @@ SchemaStudioModxCompat::bind('SchemaStudioResourceBase','modResource','MODX\Revo
  *
  * @package schemastudio
  */
-class SchemaStudio
-{
+class SchemaStudio {
     /** @var modX */
     public $modx;
     /** @var array */
@@ -32,8 +31,7 @@ class SchemaStudio
     /** @var string */
     protected $corePath;
 
-    public function __construct(SchemaStudioModxBase $modx, array $properties = array())
-    {
+    public function __construct(SchemaStudioModxBase $modx, array $properties = array()) {
         $this->modx = $modx;
         $this->properties = $properties;
         $this->corePath = SchemaStudioModxCompat::corePath($this->modx);
@@ -49,8 +47,7 @@ class SchemaStudio
         $this->helper = new SchemaStudioResourceHelper($modx);
     }
 
-    public function render()
-    {
+    public function render() {
         // A public snippet must never publish another context's data on the current page.
         $targetId = (int)$this->getOption('resourceId', 0);
         if ($targetId > 0) {
@@ -62,7 +59,7 @@ class SchemaStudio
             }
         }
         $result = !empty($this->properties['managerPreview'])
-            ? $this->buildGraphForMode(null, null, null, false) : $this->buildGraph();
+            ? $this->_buildGraphForMode(null, null, null, false) : $this->buildGraph();
         if (empty($result['graph'])) {
             return '';
         }
@@ -88,15 +85,13 @@ class SchemaStudio
         return $output;
     }
 
-    public function buildGraph($resourceId = null, ?array $configOverride = null, ?array $globalOverride = null)
-    {
+    public function buildGraph($resourceId = null, ?array $configOverride = null, ?array $globalOverride = null) {
         $preview = !empty($this->properties['managerPreview']) && $this->modx->user
             && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr');
-        return $this->buildGraphForMode($resourceId, $configOverride, $globalOverride, $preview);
+        return $this->_buildGraphForMode($resourceId, $configOverride, $globalOverride, $preview);
     }
 
-    private function buildGraphForMode($resourceId, ?array $configOverride, ?array $globalOverride, bool $preview)
-    {
+    private function _buildGraphForMode($resourceId, ?array $configOverride, ?array $globalOverride, bool $preview) {
         $this->diagnostics = new SchemaStudioDiagnostics();
         $resourceId = $resourceId !== null ? (int)$resourceId : (int)$this->getOption('resourceId', 0);
         if ($resourceId <= 0 && $this->modx->resource instanceof SchemaStudioResourceBase) {
@@ -123,7 +118,7 @@ class SchemaStudio
             if (isset($config['version']) && $config['version'] === '2.0') {
                 $builder = new SchemaStudioTemplateGraph($this->modx,$helper,$this->diagnostics,$preview);
                 $result = $builder->build($resource,$config);
-                $result['graph']=$this->appendGlobals($result['graph'],$resource,$globalOverride,$preview);
+                $result['graph']=$this->_appendGlobals($result['graph'],$resource,$globalOverride,$preview);
                 $result['diagnostics']=$this->diagnostics->toArray();
                 return $result;
             }
@@ -142,7 +137,7 @@ class SchemaStudio
             if (empty($blocks[$blockName]['enabled'])) {
                 continue;
             }
-            $block = $preview ? $this->createBlock($blockName, $helper) : $this->loadBlock($blockName);
+            $block = $preview ? $this->_createBlock($blockName, $helper) : $this->loadBlock($blockName);
             if (!$block) {
                 $this->diagnostics->warning($blockName, 'Класс блока не найден.');
                 continue;
@@ -155,11 +150,10 @@ class SchemaStudio
             }
         }
 
-        return array('graph' => $this->appendGlobals($graph,$resource,$globalOverride,$preview), 'diagnostics' => $this->diagnostics->toArray());
+        return array('graph' => $this->_appendGlobals($graph,$resource,$globalOverride,$preview), 'diagnostics' => $this->diagnostics->toArray());
     }
 
-    private function appendGlobals(array $graph,$resource,?array $override,bool $preview)
-    {
+    private function _appendGlobals(array $graph,$resource,?array $override,bool $preview) {
         if (!$graph || !$this->helper->isPublic($resource)) return $graph;
         $key=(string)$resource->get('context_key');
         if ($key==='' || $key==='mgr') return $graph;
@@ -168,17 +162,16 @@ class SchemaStudio
             $c=$override!==null&&$preview?SchemaStudioGlobalConfig::validate($override):SchemaStudioGlobalConfig::load($this->modx,$key);
             if (!$c['enabled']) return $graph;
             if (!SchemaStudioGlobalConfig::context($this->modx,$key)) return $graph;
-            $settings=[];foreach(['site_url','site_name','cultureKey'] as $setting)$settings[$setting]=SchemaStudioGlobalConfig::setting($this->modx,$key,$setting);
+            $settings=[];foreach (['site_url','site_name','cultureKey'] as $setting)$settings[$setting]=SchemaStudioGlobalConfig::setting($this->modx,$key,$setting);
             return (new SchemaStudioGlobalGraph($this->diagnostics))->enrich($graph,$c,$settings);
         } catch (Throwable $e) {
             $this->diagnostics->warning('Global','Глобальный профиль недоступен. Исходный граф сохранён.');
-            if(method_exists($this->modx,'log'))$this->modx->log(1,'[SchemaStudio] Global profile read/build failed.');
+            if (method_exists($this->modx,'log'))$this->modx->log(1,'[SchemaStudio] Global profile read/build failed.');
             return $graph;
         }
     }
 
-    public function loadResourceConfig($resourceId)
-    {
+    public function loadResourceConfig($resourceId) {
         $table = $this->modx->getOption('table_prefix') . 'schemastudio_resource_configs';
 
         $sql = 'SELECT enabled, config_json FROM ' . $table . ' WHERE resource_id = ' . (int)$resourceId . ' LIMIT 1';
@@ -199,8 +192,7 @@ class SchemaStudio
         return $config;
     }
 
-    public function defaultConfig()
-    {
+    public function defaultConfig() {
         return array(
             'version' => '1.0',
             'enabled' => false,
@@ -235,13 +227,11 @@ class SchemaStudio
         );
     }
 
-    protected function getOption($key, $default = null)
-    {
+    protected function getOption($key, $default = null) {
         return isset($this->properties[$key]) ? $this->properties[$key] : $default;
     }
 
-    protected function orderedBlockNames(array $blocks)
-    {
+    protected function orderedBlockNames(array $blocks) {
         $defaultOrder = array('WebPage', 'Breadcrumbs', 'ServicePage', 'RelatedServices', 'CompanyServices', 'FAQPage');
         $names = array();
         foreach ($defaultOrder as $name) {
@@ -257,13 +247,11 @@ class SchemaStudio
         return $names;
     }
 
-    protected function loadBlock($name)
-    {
-        return $this->createBlock($name, $this->helper);
+    protected function loadBlock($name) {
+        return $this->_createBlock($name, $this->helper);
     }
 
-    private function createBlock($name, SchemaStudioResourceHelper $helper)
-    {
+    private function _createBlock($name, SchemaStudioResourceHelper $helper) {
         $map = array(
             'WebPage' => array('file' => 'webpage.class.php', 'class' => 'SchemaStudioWebPageBlock'),
             'Breadcrumbs' => array('file' => 'breadcrumbs.class.php', 'class' => 'SchemaStudioBreadcrumbsBlock'),

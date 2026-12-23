@@ -13,8 +13,6 @@ if (PHP_SAPI !== 'cli' && (
 
 /** Runtime policy and safe HTML insertion. No dependency on MODX classes. */
 final class SchemaStudioRuntime {
-    const VERSION = '0.2.6-pl13';
-
     /** Normalize currency labels without changing monetary amounts. */
     public static function normalizeCurrency($value) {
         if (!is_string($value) || strlen($value)>256 ||
@@ -55,12 +53,15 @@ final class SchemaStudioRuntime {
         return null;
     }
 
+    /** Check the configured minimum version policy, not the tested compatibility matrix. */
     public static function supported($modxVersion, $phpVersion = PHP_VERSION) {
         return version_compare($phpVersion, '7.4.0', '>=') && preg_match('/^(?:2\.8\.|3\.)/', (string)$modxVersion) === 1;
     }
+    /** Resolve the configured automatic or manual output mode. */
     public static function mode($modx) {
         return $modx->getOption('schemastudio.output_mode', null, 'auto') === 'auto' ? 'auto' : 'manual';
     }
+    /** Report canonical package version, runtime capabilities and table availability. */
     public static function environment($modx) {
         $v = $modx->getVersionData(); $version = (string)($v['full_version'] ?? '');
         $tables = array();
@@ -70,7 +71,8 @@ final class SchemaStudioRuntime {
                 $tables[$kind] = (bool)$modx->query('SELECT 1 FROM '.$table.' LIMIT 1');
             } catch (Throwable $e) { $tables[$kind] = false; }
         }
-        return array('version'=>self::VERSION,'modx'=>$version,'php'=>PHP_VERSION,'sapi'=>PHP_SAPI,
+        $component = require dirname(__DIR__, 2) . '/version.php';
+        return array('version'=>$component['version'].'-'.$component['release'],'modx'=>$version,'php'=>PHP_VERSION,'sapi'=>PHP_SAPI,
             'supported'=>self::supported($version),'tables'=>$tables,'mode'=>self::mode($modx),
             'enabled'=>(bool)$modx->getOption('schemastudio.enabled',null,false),
             'currency'=>(string)$modx->getOption('schemastudio.default_currency',null,'RUB'),'json'=>extension_loaded('json'),'pdo_mysql'=>extension_loaded('pdo_mysql'));

@@ -11,7 +11,6 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-interface SchemaStudioBlockInterface
-{
+interface SchemaStudioBlockInterface {
     public function build(SchemaStudioResourceBase $resource, array $config);
 }

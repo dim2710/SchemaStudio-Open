@@ -11,8 +11,7 @@ if (PHP_SAPI !== 'cli' && (
 }
 
 
-abstract class SchemaStudioBaseBlock implements SchemaStudioBlockInterface
-{
+abstract class SchemaStudioBaseBlock implements SchemaStudioBlockInterface {
     /** @var modX */
     protected $modx;
     /** @var SchemaStudioResourceHelper */
@@ -20,15 +19,13 @@ abstract class SchemaStudioBaseBlock implements SchemaStudioBlockInterface
     /** @var SchemaStudioDiagnostics */
     protected $diagnostics;
 
-    public function __construct(SchemaStudioModxBase $modx, SchemaStudioResourceHelper $helper, SchemaStudioDiagnostics $diagnostics)
-    {
+    public function __construct(SchemaStudioModxBase $modx, SchemaStudioResourceHelper $helper, SchemaStudioDiagnostics $diagnostics) {
         $this->modx = $modx;
         $this->helper = $helper;
         $this->diagnostics = $diagnostics;
     }
 
-    protected function isEnabled(array $config)
-    {
+    protected function isEnabled(array $config) {
         return !isset($config['enabled']) || (bool)$config['enabled'];
     }
 }

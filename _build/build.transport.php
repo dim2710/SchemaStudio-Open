@@ -1,7 +1,7 @@
 <?php
 if (PHP_SAPI !== "cli") { http_response_code(403); exit("CLI only"); }
 set_time_limit(0);
-if(version_compare(PHP_VERSION,'7.4.0','<')){fwrite(STDERR,'PHP 7.4+ required.'.PHP_EOL);exit(1);}
+if (version_compare(PHP_VERSION,'7.4.0','<')) {fwrite(STDERR,'PHP 7.4+ required.'.PHP_EOL);exit(1);}
 require_once dirname(__FILE__) . '/build.config.php';
 
 $legacyPayload = $sources['core'].'_install';
@@ -14,7 +14,7 @@ if (!file_exists($sources['root'] . 'config.core.php')) {
     fwrite(STDERR, 'Could not find config.core.php'.PHP_EOL); exit(1);
 }
 require_once $sources['root'] . 'config.core.php';
-if(!is_file(MODX_CORE_PATH . 'model/modx/modx.class.php')){fwrite(STDERR,'Build on MODX Revolution 2.8.x; MODX 3 build is not supported.'.PHP_EOL);exit(1);}
+if (!is_file(MODX_CORE_PATH . 'model/modx/modx.class.php')) {fwrite(STDERR,'Build on MODX Revolution 2.8.x; MODX 3 build is not supported.'.PHP_EOL);exit(1);}
 require_once MODX_CORE_PATH . 'model/modx/modx.class.php';
 
 $modx = new modX();
@@ -203,7 +203,7 @@ foreach ($settings as $key => $data) {
 $menuVehicle->validate('php', array('source'=>$sources['resolvers'].'result.validator.php'));
 if (!$builder->putVehicle($menuVehicle)) throw new RuntimeException('Could not package the final installation validator');
 
-if($builder->pack()===false){fwrite(STDERR,'Package build failed.'.PHP_EOL);exit(1);}
+if ($builder->pack()===false) {fwrite(STDERR,'Package build failed.'.PHP_EOL);exit(1);}
 $zip=MODX_CORE_PATH.'packages/'.PKG_NAME_LOWER.'-'.PKG_VERSION.'-'.PKG_RELEASE.'.transport.zip';
-if(!is_file($zip)||filesize($zip)===0){fwrite(STDERR,'Package build failed: ZIP not found.'.PHP_EOL);exit(1);}
+if (!is_file($zip)||filesize($zip)===0) {fwrite(STDERR,'Package build failed: ZIP not found.'.PHP_EOL);exit(1);}
 $modx->log(modX::LOG_LEVEL_INFO, 'Package built.');

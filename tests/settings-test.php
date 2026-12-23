@@ -24,3 +24,14 @@ $t->prefs['schemastudio.enabled']='0';$t->resource=$t->resources[1];$modx=$t;$sc
 $t->event=new stdClass();$t->event->name='OnWebPagePrerender';$t->context=new modResource(['key'=>'web']);$t->resource->_output='<html><head></head><body>test</body></html>';$original=$t->resource->_output;include __DIR__.'/../schemastudio/elements/plugins/schemastudioauto.plugin.php';check($t->resource->_output===$original,'automatic plugin does not publish when disabled');
 $t->user=new class{function get($key){return $key==='sudo'?true:1;}function hasSessionContext($c){return $c==='mgr';}};$p=SchemaStudioGlobalConfig::defaults();$p['enabled']=true;$p['organization']['enabled']=true;$p['organization']['name']='Publication off preview';$p['base']='https://example.test/';SchemaStudioGlobalConfig::save($t,'web',$p);$preview=new SchemaStudio($t,['managerPreview'=>true]);$nodes=byType($preview->buildGraph(21));check(($nodes['Organization']['name']??'')==='Publication off preview','global preview works when publication disabled');
 check(SchemaStudioTemplateConfig::manifest('EUR')['ServicePage']['properties']['offers.priceCurrency']['default']['value']==='EUR','new block currency defaults to selected currency');
+
+// Every packaged system setting must have a Russian label and description.
+$_lang = array();
+require __DIR__.'/../schemastudio/lexicon/ru/default.inc.php';
+foreach (array('enabled', 'output_mode', 'core_path', 'assets_url', 'default_currency') as $setting) {
+    foreach (array('', '_desc') as $suffix) {
+        $key = 'setting_schemastudio.'.$setting.$suffix;
+        check(isset($_lang[$key]) && is_string($_lang[$key]) && preg_match('/\p{Cyrillic}/u', $_lang[$key]) === 1,
+            'Russian system setting lexicon: '.$key);
+    }
+}

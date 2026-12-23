@@ -24,7 +24,7 @@ final class SchemaStudioConfigTransfer {
         if (!is_string($json)||strlen($json)>262144) throw new InvalidArgumentException('Недопустимый размер файла (максимум 256 КиБ).');
         $data=json_decode($json,true,32);
         if (!is_array($data)||($data['format']??null)!==self::FORMAT||($data['format_version']??null)!==1||($data['scope']??null)!==$scope) throw new InvalidArgumentException('Неверный формат файла или область конфигурации.');
-        if(array_diff(array_keys($data),['format','format_version','scope','config'])) throw new InvalidArgumentException('Неизвестное поле файла конфигурации.');
+        if (array_diff(array_keys($data),['format','format_version','scope','config'])) throw new InvalidArgumentException('Неизвестное поле файла конфигурации.');
         return SchemaStudioTemplateConfig::validate($data['config']??null,true);
     }
     public static function warnings($modx,$config) {
