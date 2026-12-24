@@ -19,29 +19,28 @@ final class SchemaStudioMigxListSource {
         return ['items'=>[],'found'=>0,'accepted'=>0,'excluded'=>0,'truncated'=>false,
             'issues'=>$reason===null?[]:[['reason'=>$reason]]];
     }
-    /** Origin and TV must pass the existing eligibility/access helper. */
-    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instance) {
-        SchemaStudioInstanceConfig::validate([$instance],SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields());
-        if ($instance['list']['source']!=='migx') throw new InvalidArgumentException('SS028_INVALID_MIGX_SOURCE');
-        if (!$instance['enabled']) return self::emptyResult();
-        if (!$origin || !$helper->isPublic($origin)) return self::emptyResult('excluded_origin');
-        $url=$helper->makeUrl($origin->get('id'));
-        if (SchemaStudioGlobalGraph::url($url)===null || parse_url($url,PHP_URL_FRAGMENT)!==null) return self::emptyResult('invalid_identity');
-        $tv=$instance['list']['value'];
-        $keyField=$instance['list']['rowKey']??'MIGX_id';
+    /** Read literal, uniquely identified rows for internal trusted source adapters.
+     * Raw rows must never be exposed in a graph, response or diagnostic. */
+    public static function readRows(SchemaStudioResourceHelper $helper,$origin,$tv,$keyField='MIGX_id') {
+        foreach([$tv,$keyField] as $field) if (!is_string($field) || !preg_match('/^[A-Za-z0-9_.-]{1,100}$/D',$field))
+            throw new InvalidArgumentException('SS028_INVALID_MIGX_MAPPING');
+        $out=['rows'=>[],'found'=>0,'truncated'=>false,'issues'=>[]];
+        if (!$origin || !$helper->isPublic($origin)) {
+            $out['issues'][]=['reason'=>'excluded_origin'];return $out;
+        }
         $raw=$helper->tvValue($origin,$tv);
-        if ($raw===null) return self::emptyResult('unavailable_tv');
-        if ($raw==='') return self::emptyResult();
-        if (!is_string($raw) || strlen($raw)>SchemaStudioResourceHelper::MAX_FAQ_BYTES) return self::emptyResult('invalid_json');
+        if ($raw===null) {$out['issues'][]=['reason'=>'unavailable_tv'];return $out;}
+        if ($raw==='') return $out;
+        if (!is_string($raw) || strlen($raw)>SchemaStudioResourceHelper::MAX_FAQ_BYTES) {
+            $out['issues'][]=['reason'=>'invalid_json'];return $out;
+        }
         $rows=json_decode($raw,false,32,JSON_BIGINT_AS_STRING);
-        if (json_last_error()!==JSON_ERROR_NONE || !is_array($rows)) return self::emptyResult('invalid_json');
-        $result=self::emptyResult();
-        $result['found']=count($rows);
-        // Reject oversize lists as a whole; do not generate identities with unexamined duplicates.
+        if (json_last_error()!==JSON_ERROR_NONE || !is_array($rows)) {
+            $out['issues'][]=['reason'=>'invalid_json'];return $out;
+        }
+        $out['found']=count($rows);
         if (count($rows)>SchemaStudioResourceHelper::MAX_CANDIDATES) {
-            $result['excluded']=count($rows);$result['truncated']=true;
-            $result['issues'][]=['reason'=>'row_budget_exceeded'];
-            return $result;
+            $out['truncated']=true;$out['issues'][]=['reason'=>'row_budget_exceeded'];return $out;
         }
         $keys=[];$counts=[];
         foreach($rows as $i=>$row) {
@@ -52,23 +51,41 @@ final class SchemaStudioMigxListSource {
                 $counts[$k]=($counts[$k]??0)+1;
             }
         }
-        $type=$instance['itemType'];
         foreach($rows as $i=>$row) {
             $key=$keys[$i];
             if (!($row instanceof stdClass) || $key===null || $counts['k:'.$key]!==1) {
-                $result['issues'][]=['row'=>$i+1,'reason'=>!($row instanceof stdClass)?'invalid_row':($key===null?'invalid_row_key':'duplicate_row_key')];
+                $out['issues'][]=['row'=>$i+1,'reason'=>!($row instanceof stdClass)?'invalid_row':($key===null?'invalid_row_key':'duplicate_row_key')];
                 continue;
             }
+            $out['rows'][]=['index'=>$i+1,'key'=>$key,'row'=>$row];
+        }
+        return $out;
+    }
+
+    /** Origin and TV must pass the existing eligibility/access helper. */
+    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instance) {
+        SchemaStudioInstanceConfig::validate([$instance],SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields());
+        if ($instance['list']['source']!=='migx') throw new InvalidArgumentException('SS028_INVALID_MIGX_SOURCE');
+        if (!$instance['enabled']) return self::emptyResult();
+        if (!$origin || !$helper->isPublic($origin)) return self::emptyResult('excluded_origin');
+        $url=$helper->makeUrl($origin->get('id'));
+        if (SchemaStudioGlobalGraph::url($url)===null || parse_url($url,PHP_URL_FRAGMENT)!==null) return self::emptyResult('invalid_identity');
+        $tv=$instance['list']['value'];
+        $keyField=$instance['list']['rowKey']??'MIGX_id';
+        $selected=self::readRows($helper,$origin,$tv,$keyField);
+        $result=self::emptyResult();
+        $result['found']=$selected['found'];$result['truncated']=$selected['truncated'];
+        $result['issues']=$selected['issues'];
+        $type=$instance['itemType'];
+        foreach($selected['rows'] as $entry) {
+            $row=$entry['row'];$key=$entry['key'];
             $values=[];
             foreach($instance['properties'] as $name=>$p) {
                 if ($p['enabled']) $values[$name]=property_exists($row,$p['value'])?$row->{$p['value']}:null;
             }
-            // Scope stable identity to the actual origin, TV, key field, key and entity type.
             $id=$url.'#migx-'.strtolower($type).'-'.hash('sha256',$tv."\0".$keyField."\0".$key);
             $built=SchemaStudioEntityBuilder::fromValues($helper,$type,$id,$values);
-            foreach($built['issues'] as $issue) {
-                $result['issues'][]=['row'=>$i+1]+$issue;
-            }
+            foreach($built['issues'] as $issue) $result['issues'][]=['row'=>$entry['index']]+$issue;
             if ($built['node']!==null) $result['items'][]=$built['node'];
         }
         $result['accepted']=count($result['items']);
