@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli' && (!defined('MODX_CORE_PATH') ||
 require_once __DIR__.'/propertyregistry.class.php';
 require_once __DIR__.'/instanceconfig.class.php';
 require_once __DIR__.'/transfer.class.php';
+require_once __DIR__.'/extensionconfig.class.php';
 
 /**
  * Versioned configuration contract. Explicit opt-in during development.
@@ -35,16 +36,17 @@ final class SchemaStudioConfigEnvelope {
             return $out;
         }
         if ($version!==self::VERSION ||
-            array_diff(array_keys($config),['version','enabled','blocks','mainEntity','instances']) ||
+            array_diff(array_keys($config),['version','enabled','blocks','mainEntity','instances','extension']) ||
             !array_key_exists('instances',$config)) self::fail('format');
         $legacy=$config;
-        unset($legacy['instances']);
+        unset($legacy['instances'],$legacy['extension']);
         $legacy['version']='2.0';
         $out=SchemaStudioTemplateConfig::validate($legacy,true);
         $out['version']=self::VERSION;
         $out['instances']=SchemaStudioInstanceConfig::validate(
             $config['instances'],SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields()
         );
+        if (array_key_exists('extension',$config)) $out['extension']=SchemaStudioExtensionConfig::validate($config['extension'],$out['instances']);
         self::checkSize($out);
         return $out;
     }
@@ -55,10 +57,18 @@ final class SchemaStudioConfigEnvelope {
         $out['instances']=$instances;
         return self::validate($out);
     }
+    /** Explicit extension update, preserving existing list instances. */
+    public static function withExtension($config,$extension) {
+        $out=self::validate($config);
+        $out['version']=self::VERSION;
+        if (!array_key_exists('instances',$out)) $out['instances']=[];
+        $out['extension']=$extension;
+        return self::validate($out);
+    }
     /** Return a validated legacy subset for graph composition, never for a silent downgrade/save. */
     public static function legacyPart($config) {
         $out=self::validate($config);
-        unset($out['instances']);
+        unset($out['instances'],$out['extension']);
         $out['version']='2.0';
         return $out;
     }
