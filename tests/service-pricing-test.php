@@ -1,0 +1,63 @@
+<?php
+if (PHP_SAPI !== 'cli') {http_response_code(403);exit;}
+require dirname(__DIR__).'/schemastudio/model/schemastudio/servicepricing.class.php';
+$n=0;
+function check($ok,$msg){global $n;if(!$ok)throw new RuntimeException('FAIL '.$msg);++$n;echo 'PASS '.$msg.PHP_EOL;}
+$zone=new DateTimeZone('Europe/Berlin');$now=new DateTimeImmutable('2026-12-24T12:00:00+01:00');
+$offer=function($p,$time=null)use($zone,$now){return SchemaStudioServicePricing::offer($p,$time??$now,$zone);};
+$fixed=['mode'=>'fixed','price'=>'1500','currency'=>'RUB'];
+$r=$offer($fixed);check($r['offer']===SchemaStudioPrice::offer('1500','RUB'),'fixed legacy exact');
+$p=$fixed;$p['price']='0';check($offer($p)['offer']['price']==='0','true zero');
+$p=$fixed;$p['price']='1500 RUB/м²';$p['unit']='MTK';check($offer($p)['offer']===SchemaStudioPrice::offer('1500 RUB/м²','RUB','MTK'),'unit legacy exact');
+$p['currency']='EUR';check($offer($p)['offer']===null,'currency conflict');
+$p=$fixed;unset($p['currency']);check($offer($p)['offer']===null,'no invented currency');
+$p=$fixed;$p['quantity']='2';check($offer($p)['offer']===null,'quantity needs unit');
+$p=$fixed;$p['price']='от 1500';check($offer($p)['offer']===null,'fixed never misreads minimum');
+$p=$fixed;$p['mode']='none';check($offer($p)['offer']===null,'none ignores retained draft');
+$from=['mode'=>'from','minPrice'=>'2000','currency'=>'RUB'];
+$r=$offer($from)['offer'];check($r['priceSpecification']===['@type'=>'PriceSpecification','priceCurrency'=>'RUB','minPrice'=>2000.0]&&!isset($r['price']),'minimum not fixed');
+$range=['mode'=>'range','minPrice'=>'1000','maxPrice'=>'3000','currency'=>'RUB'];
+$r=$offer($range)['offer'];check($r['priceSpecification']['minPrice']===1000.0&&$r['priceSpecification']['maxPrice']===3000.0&&!isset($r['price']),'range bounds');
+$p=$range;$p['minPrice']='3000.01';check($offer($p)['offer']===null,'inverted decimal range');
+$p=$range;$p['minPrice']='3000.00';check($offer($p)['offer']['priceSpecification']['minPrice']===3000.0,'equal bounds accepted');
+$p=$range;$p['minPrice']='0';check($offer($p)['offer']['priceSpecification']['minPrice']===0.0,'zero lower bound');
+$p=$range;$p['maxPrice']='3000 EUR';check($offer($p)['offer']===null,'range currency conflict');
+$p=$range;$p['minPrice']='1000 RUB/м²';$p['maxPrice']='3000 RUB/м³';check($offer($p)['offer']===null,'range unit conflict');
+$p=$range;$p['unit']='MTK';$p['quantity']='2.5';$r=$offer($p)['offer']['priceSpecification'];
+check($r['@type']==='UnitPriceSpecification'&&$r['referenceQuantity']['unitCode']==='MTK'&&$r['referenceQuantity']['value']===2.5,'unit range');
+$p=$from;$p['unit']='HUR';check($offer($p)['offer']['priceSpecification']['referenceQuantity']['unitCode']==='HUR','minimum per hour');
+$p=$range;$p['minPrice']='999999999999999';$p['maxPrice']='999999999999999';check($offer($p)['offer']===null,'range precision bound');
+$p=$range;$p['maxPrice']='';check($offer($p)['offer']===null,'range requires both bounds');
+$p=$fixed;$p['validFrom']='2026-12-25';$r=$offer($p);check($r['offer']===null&&$r['nextTransition']===(new DateTimeImmutable('2026-12-25T00:00:00+01:00'))->getTimestamp(),'future offer next transition');
+$p=$fixed;$p['priceValidUntil']='2026-12-24';$r=$offer($p);check($r['offer']['priceValidUntil']==='2026-12-24'&&$r['nextTransition']===(new DateTimeImmutable('2026-12-25T00:00:00+01:00'))->getTimestamp(),'inclusive date expiry');
+check($offer($p,new DateTimeImmutable('2026-12-25T00:00:00+01:00'))['offer']===null,'expired at local midnight');
+$p=$fixed;$p['validThrough']='2026-12-24T12:00:00+01:00';check($offer($p)['offer']!==null,'inclusive timestamp expiry');
+check($offer($p,new DateTimeImmutable('2026-12-24T12:00:01+01:00'))['offer']===null,'timestamp expired');
+$p=$fixed;$p['validThrough']='2026-02-30';check($offer($p)['offer']===null,'invalid calendar date');
+$p=$fixed;$p['priceValidUntil']='2026-12-24T12:00:00Z';check($offer($p)['offer']===null,'priceValidUntil date only');
+$p=$fixed;$p['validFrom']='2026-12-26';$p['validThrough']='2026-12-25';check($offer($p)['offer']===null,'inverted validity');
+$p=$fixed;$p['validFrom']='2026-12-24T12:00:00';check($offer($p)['offer']===null,'ambiguous datetime rejected');
+$p=$fixed;$p['previousPrice']='2000';$r=$offer($p);
+check($r['offer']['price']==='1500'&&$r['offer']['priceSpecification']['price']==='2000'&&$r['offer']['priceSpecification']['priceType']==='https://schema.org/StrikethroughPrice','fixed previous price');
+check($r['discountPercent']===25.0&&!isset($r['offer']['discountPercent']),'discount UI only');
+$p['unit']='MTQ';$r=$offer($p);check(count($r['offer']['priceSpecification'])===2&&$r['offer']['priceSpecification'][0]['referenceQuantity']===$r['offer']['priceSpecification'][1]['referenceQuantity'],'unit discount matching terms');
+$p['previousPrice']='2000 EUR';$r=$offer($p);check($r['offer']!==null&&$r['discountPercent']===null&&$r['issues'][0]['reason']==='invalid_previous_price','invalid old price keeps current');
+$p=$fixed;$p['previousPrice']='1000';check($offer($p)['discountPercent']===null,'no negative discount');
+$p=$range;$p['previousPrice']='4000';check($offer($p)['discountPercent']===null&&$offer($p)['offer']!==null,'range discount not fabricated');
+$p=$fixed;$p['previousPrice']='2000';$p['priceValidUntil']='2026-12-23';check($offer($p)['offer']===null,'no expired promotion fallback');
+$p=$fixed;$p['validThrough']='2027-03-28';$r=$offer($p);check($r['nextTransition']===(new DateTimeImmutable('2027-03-29T00:00:00+02:00'))->getTimestamp(),'DST local date boundary');
+$build=function($config)use($zone,$now){return SchemaStudioServicePricing::build($config,$now,$zone);};
+$t1=['key'=>'basic','enabled'=>true,'name'=>'Basic','pricing'=>$fixed];
+$t2=['key'=>'premium','enabled'=>true,'name'=>'Premium','pricing'=>$range];
+$t3=['key'=>'disabled','enabled'=>false,'pricing'=>$fixed];
+$c=['mode'=>'tariffs','ordinary'=>$fixed,'tariffs'=>[$t1,$t2,$t3]];
+$r=$build($c);check(count($r['offers'])===2&&array_column($r['offers'],'name')===['Basic','Premium'],'independent enabled tariffs only');
+check(!isset($r['offers'][1]['price']),'tariff range no ordinary price');
+$c['mode']='ordinary';check($build($c)['offers']===[$offer($fixed)['offer']],'ordinary draft restored no tariff output');
+$c['mode']='none';check($build($c)['offers']===[],'all price disabled');
+$c['mode']='tariffs';$c['tariffs'][1]['pricing']['validFrom']='2026-12-25';
+$r=$build($c);check(count($r['offers'])===1&&$r['nextTransition']!==null&&$r['issues'][0]['tariff']==='premium','future tariff independent');
+$c['tariffs']=[$t1,$t1];try{$build($c);throw new RuntimeException('duplicate accepted');}catch(InvalidArgumentException $e){check(true,'duplicate tariff key rejected');}
+$c['tariffs']=[];check($build($c)['offers']===[],'empty tariffs no phantom offers');
+$c['tariffs']=array_fill(0,65,$t1);try{$build($c);throw new RuntimeException('limit accepted');}catch(InvalidArgumentException $e){check(true,'tariff bound');}
+echo 'SERVICE PRICING CONTRACT: '.$n.' PASS'.PHP_EOL;
