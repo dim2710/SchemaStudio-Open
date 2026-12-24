@@ -48,7 +48,12 @@ final class SchemaStudioInstanceConfig {
     }
 
     private static function listSource($list, $itemType, $path) {
-        self::keys($list, ['source', 'value'], $path);
+        if (is_array($list) && ($list['source']??null)==='migx' && array_key_exists('rowKey',$list)) {
+            self::keys($list, ['source', 'value', 'rowKey'], $path);
+            self::keyName($list['rowKey'], $path . '.rowKey');
+        } else {
+            self::keys($list, ['source', 'value'], $path);
+        }
         $source = $list['source'];
         $value = $list['value'];
         self::text($value, 4000, $path . '.value');
