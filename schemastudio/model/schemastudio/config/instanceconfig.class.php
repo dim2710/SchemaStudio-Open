@@ -47,6 +47,11 @@ final class SchemaStudioInstanceConfig {
         }
     }
 
+    public static function galleryFields() {
+        return ['contentUrl'=>['image'],'thumbnailUrl'=>['thumbnail'],'name'=>['name'],
+            'caption'=>['name','description'],'description'=>['description']];
+    }
+
     private static function listSource($list, $itemType, $path) {
         if (is_array($list) && ($list['source']??null)==='migx' && array_key_exists('rowKey',$list)) {
             self::keys($list, ['source', 'value', 'rowKey'], $path);
@@ -113,6 +118,8 @@ final class SchemaStudioInstanceConfig {
                         if (!in_array($p['value'], $fields, true)) self::fail($propPath . '.value');
                     } else {
                         self::keyName($p['value'], $propPath . '.value');
+                        if ($p['source']==='gallery' && !in_array($p['value'],self::galleryFields()[$key]??[],true))
+                            self::fail($propPath . '.value');
                     }
                 }
             }

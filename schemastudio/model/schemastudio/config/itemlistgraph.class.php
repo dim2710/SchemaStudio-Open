@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli' && (!defined('MODX_CORE_PATH') ||
 require_once __DIR__.'/entitybuilder.class.php';
 require_once dirname(__DIR__).'/helpers/resourcelistsource.class.php';
 require_once dirname(__DIR__).'/helpers/migxlistsource.class.php';
+require_once dirname(__DIR__).'/helpers/gallerylistsource.class.php';
 
 /** Compose additional list nodes and member entities; never mutate the legacy graph. */
 final class SchemaStudioItemListGraph {
@@ -44,7 +45,7 @@ final class SchemaStudioItemListGraph {
         return is_string($name) && $name!=='' && strpos($name,'[[')===false &&
             strpos($name,']]')===false && !preg_match('/^\s*@[a-z]/i',$name)?$name:null;
     }
-    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instances,array $legacyGraph=[]) {
+    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instances,array $legacyGraph=[],?SchemaStudioGalleryReader $gallery=null) {
         $instances=SchemaStudioInstanceConfig::validate($instances,SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields());
         $out=['graph'=>[],'stats'=>[],'issues'=>[],'issueCount'=>0,'issuesTruncated'=>false,'examined'=>0];
         if(!$origin || !$helper->isPublic($origin)) {
@@ -67,7 +68,7 @@ final class SchemaStudioItemListGraph {
             if(array_key_exists($listId,$legacy)) {
                 self::issue($out,$key,['reason'=>'list_identity_collision']);continue;
             }
-            if(in_array($source,['gallery','gallery-tv'],true)) {
+            if(in_array($source,['gallery','gallery-tv'],true) && $gallery===null) {
                 self::issue($out,$key,['reason'=>'adapter_unavailable']);continue;
             }
             // Reserve a complete per-list candidate budget; never weaken the existing 200 limit.
@@ -78,6 +79,10 @@ final class SchemaStudioItemListGraph {
             $candidates=[];
             if($source==='migx') {
                 $selection=SchemaStudioMigxListSource::build($helper,$origin,$instance);
+                $candidates=$selection['items'];
+                foreach($selection['issues'] as $issue) self::issue($out,$key,$issue);
+            } elseif(in_array($source,['gallery','gallery-tv'],true)) {
+                $selection=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$gallery);
                 $candidates=$selection['items'];
                 foreach($selection['issues'] as $issue) self::issue($out,$key,$issue);
             } else {
