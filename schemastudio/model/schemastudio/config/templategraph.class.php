@@ -13,6 +13,7 @@ if (PHP_SAPI !== 'cli' && (
 
 /** Build v2 without mutating or implicitly filling legacy fields. */
 require_once dirname(__DIR__).'/price.class.php';
+require_once dirname(__DIR__).'/helpers/resourcelistsource.class.php';
 
 class SchemaStudioTemplateGraph {
     private $_modx,$_helper,$_diagnostics,$_preview,$_values=array();
@@ -39,32 +40,19 @@ class SchemaStudioTemplateGraph {
         return $v;
     }
     private function _props($r,$b,$def,$name,$keys=null) {$out=array();foreach ($def['properties'] as $k=>$d) {if ($keys!==null&&!in_array($k,$keys,true))continue;if (in_array($k,array('offers.priceCurrency','offers.unitCode','offers.quantity'),true)&&empty($b['properties']['offers.price']['enabled']))continue;$p=isset($b['properties'][$k])?$b['properties'][$k]:array();$v=$this->_value($r,$p,$d['kind'],$reason);if (!empty($p['enabled'])) {$this->_values[$name][$k]=$v;}if ($v===null) {if (!empty($d['required']))$this->_diagnostics->error($name,$k.': отсутствует обязательное значение.');elseif (!empty($p['enabled'])) {if ($reason==='invalid')$this->_diagnostics->warning($name,$k.': значение не соответствует формату; свойство пропущено.',array('resource_id'=>(int)$r->get('id'),'property'=>$k));else $this->_diagnostics->info($name,$k.': нет данных; свойство пропущено.',array('resource_id'=>(int)$r->get('id'),'property'=>$k));}}if ($v!==null||($reason==='invalid'&&strpos($k,'offers.')===0))$out[$k]=$v;}return $out;}
-    /** Keep source order; never include private, unpublished, deleted or cross-context entries. */
+    /** Resource-backed lists use the shared public eligibility selector. */
     private function _items($r,$list,$name) {
-        $source=$list['source'];$ids=array();$parents=array();$truncated=false;
-        if ($source==='children')$parents=array((int)$r->get('id'));
-        elseif ($source==='tv')$ids=$this->_helper->parseIds($this->_helper->tvValue($r,$list['value']),$truncated);
-        elseif ($source==='ids')$ids=$this->_helper->parseIds($list['value'],$truncated);
-        elseif ($source==='parents')$parents=$this->_helper->parseIds($list['value'],$truncated);
-        $candidates=$this->_helper->candidateResources($ids,$parents,$r->get('context_key'),$truncated);
-        if ($truncated)$this->_diagnostics->warning($name,'Список ограничен бюджетом 200 кандидатов; часть ресурсов не проверена.');
-        $out=array();$seen=array();$excluded=0;
-        foreach ($candidates as $candidate) {list($id,$item)=$candidate;$reason=null;
-            if (isset($seen[$id]))$reason='дубликат';
-            elseif (!$item)$reason='ресурс не найден';
-            elseif ((int)$item->get('deleted'))$reason='удалён';
-            elseif (!(int)$item->get('published'))$reason='не опубликован';
-            elseif (!$this->_helper->isPublic($item))$reason='нет публичного доступа';
-            elseif ($id===(int)$r->get('id'))$reason='текущий ресурс';
-            elseif ($item->get('context_key')!==$r->get('context_key'))$reason='другой контекст';
-            elseif (count($out)>=200)$reason='лимит 200 элементов';
-            $seen[$id]=true;
-            if ($reason!==null) {$excluded++;if ($this->_preview&&$excluded<=200)$this->_diagnostics->info($name,'Ресурс #'.$id.' исключён: '.$reason.'.',array('resource_id'=>$id,'reason'=>$reason));continue;}
-            $out[]=$item;
+        $source=$list['source'];
+        $selection=SchemaStudioResourceListSource::select($this->_helper,$r,$list,$this->_preview);
+        if ($selection['truncated'])$this->_diagnostics->warning($name,'Список ограничен бюджетом 200 кандидатов; часть ресурсов не проверена.');
+        $reasons=['duplicate'=>'дубликат','missing'=>'ресурс не найден','deleted'=>'удалён','unpublished'=>'не опубликован','denied'=>'нет публичного доступа','self'=>'текущий ресурс','context'=>'другой контекст','limit'=>'лимит 200 элементов'];
+        foreach ($selection['exclusions'] as $entry) {
+            $id=$entry['id'];$reason=$reasons[$entry['reason']];
+            $this->_diagnostics->info($name,'Ресурс #'.$id.' исключён: '.$reason.'.',array('resource_id'=>$id,'reason'=>$reason));
         }
         $labels=array('children'=>'дочерние ресурсы','tv'=>'TV со списком ID','ids'=>'ID ресурсов','parents'=>'родительские разделы');
-        $this->_diagnostics->info($name,'Источник: '.($labels[$source]??$source).($this->_preview&&$list['value']!==''?' ('.$list['value'].')':'').'. Найдено: '.count($candidates).', доступно: '.count($out).', исключено: '.$excluded.'.',array('source'=>$source,'found'=>count($candidates),'accepted'=>count($out),'excluded'=>$excluded));
-        return $out;
+        $this->_diagnostics->info($name,'Источник: '.($labels[$source]??$source).($this->_preview&&$list['value']!==''?' ('.$list['value'].')':'').'. Найдено: '.$selection['found'].', доступно: '.$selection['accepted'].', исключено: '.$selection['excluded'].'.',array('source'=>$source,'found'=>$selection['found'],'accepted'=>$selection['accepted'],'excluded'=>$selection['excluded']));
+        return $selection['items'];
     }
     private function _service($r,$p,$name,$b) {if (!isset($p['name']))return null;$node=array('@type'=>'Service','@id'=>$this->_helper->makeUrl($r->get('id')).'#service');foreach ($p as $k=>$v)if (strpos($k,'offers.')!==0&&$k!=='listName')$node[$k]=$v;if (array_key_exists('offers.price',$p)) {$conflict=null;$invalid=false;foreach (['offers.price','offers.priceCurrency','offers.unitCode','offers.quantity'] as $key) {if (array_key_exists($key,$p)&&$p[$key]===null)$invalid=true;}$offer=$invalid?null:SchemaStudioPrice::offer($p['offers.price'],$p['offers.priceCurrency']??'',$p['offers.unitCode']??'',$p['offers.quantity']??'','',$conflict);if ($offer!==null)$node['offers']=$offer;else {
             $message='offers.price: цена пропущена — некорректная или конфликтующая стоимость.';
