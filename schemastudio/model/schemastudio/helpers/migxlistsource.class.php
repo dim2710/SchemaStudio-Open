@@ -63,7 +63,8 @@ final class SchemaStudioMigxListSource {
     }
 
     /** Origin and TV must pass the existing eligibility/access helper. */
-    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instance) {
+    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instance,?array &$members=null) {
+        if ($members!==null) $members=[];
         SchemaStudioInstanceConfig::validate([$instance],SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields());
         if ($instance['list']['source']!=='migx') throw new InvalidArgumentException('SS028_INVALID_MIGX_SOURCE');
         if (!$instance['enabled']) return self::emptyResult();
@@ -89,7 +90,10 @@ final class SchemaStudioMigxListSource {
             $built=SchemaStudioEntityBuilder::fromValues($helper,$type,$id,$values);
             foreach($built['issues'] as $issue) $result['issues'][]=['row'=>$entry['index']]+$issue+
                 ($built['node']===null?['effect'=>'item_omitted']:['diagnostic_entity_id'=>$built['node']['@id']]);
-            if ($built['node']!==null) $result['items'][]=$built['node'];
+            if ($built['node']!==null) {
+                if ($members!==null) $members[]=['row'=>$entry['index']];
+                $result['items'][]=$built['node'];
+            }
         }
         $result['accepted']=count($result['items']);
         $result['excluded']=$result['found']-$result['accepted'];

@@ -76,7 +76,7 @@ final class SchemaStudioItemListGraph {
             return $out;
         }
         $legacy=[];self::indexLegacy($legacyGraph,$legacy);
-        $nodes=[];$lists=[];$stagedBytes=0;$overBudget=false;
+        $nodes=[];$lists=[];$sizeConflicts=[];$stagedBytes=0;$overBudget=false;
         foreach($instances as $instance) {
             $key=$instance['id'];
             $out['stats'][$key]=['found'=>0,'accepted'=>0,'generated'=>0,'excluded'=>0,'truncated'=>false];
@@ -94,13 +94,13 @@ final class SchemaStudioItemListGraph {
                 $out['stats'][$key]['truncated']=true;
                 self::issue($out,$key,['reason'=>'total_candidate_budget']);continue;
             }
-            $candidates=[];
+            $candidates=[];$members=[];
             if($source==='migx') {
-                $selection=SchemaStudioMigxListSource::build($helper,$origin,$instance);
+                $selection=SchemaStudioMigxListSource::build($helper,$origin,$instance,$members);
                 $candidates=$selection['items'];
                 foreach($selection['issues'] as $issue) self::issue($out,$key,$issue);
             } elseif(in_array($source,['gallery','gallery-tv'],true)) {
-                $selection=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$gallery);
+                $selection=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$gallery,$members);
                 $candidates=$selection['items'];
                 foreach($selection['issues'] as $issue) self::issue($out,$key,$issue);
             } else {
@@ -111,7 +111,7 @@ final class SchemaStudioItemListGraph {
                         $built=SchemaStudioEntityBuilder::fromResource($helper,$origin,$item,$instance);
                         foreach($built['issues'] as $issue) self::issue($out,$key,['resource_id'=>(int)$item->get('id')]+$issue+
                             ($built['node']===null?['effect'=>'item_omitted']:['diagnostic_entity_id'=>$built['node']['@id']]));
-                        if($built['node']!==null) yield $built['node'];
+                        if($built['node']!==null) yield (int)$item->get('id')=>$built['node'];
                     }
                 })();
             }
@@ -124,10 +124,13 @@ final class SchemaStudioItemListGraph {
             if($name!==null) $list['name']=$name;
             elseif($instance['name']!=='') self::issue($out,$key,['reason'=>'invalid_list_name']);
             $ids=[];
-            foreach($candidates as $node) {
+            foreach($candidates as $index=>$node) {
+                // Resource generator keys are actual resource IDs. Adapter offsets refer only to
+                // successfully built nodes, never to the original unfiltered row ordinal.
+                $member=in_array($source,['migx','gallery','gallery-tv'],true)?($members[$index]??[]):['resource_id'=>$index];
                 $id=$node['@id'];$bytes=self::size($node);
                 if($bytes>self::MAX_ENTITY_BYTES) {
-                    self::issue($out,$key,['reason'=>'entity_size']);continue;
+                    self::issue($out,$key,['reason'=>'entity_size','effect'=>'item_omitted']+$member);continue;
                 }
                 $stagedBytes+=$bytes;
                 if($stagedBytes>self::MAX_STAGED_BYTES) {
@@ -136,11 +139,13 @@ final class SchemaStudioItemListGraph {
                 if(!array_key_exists($id,$nodes)) $nodes[$id]=$node;
                 elseif($nodes[$id]!==null) {
                     $nodes[$id]=self::merge($nodes[$id],$node);
-                    if($nodes[$id]!==null && self::size($nodes[$id])>self::MAX_ENTITY_BYTES) $nodes[$id]=null;
+                    if($nodes[$id]!==null && self::size($nodes[$id])>self::MAX_ENTITY_BYTES) {$nodes[$id]=null;$sizeConflicts[$id]=true;}
                 }
-                $ids[$id]=true;
+                // Different actual members can resolve to the same entity URL. Retain all of
+                // their bounded provenance, without choosing one arbitrarily or rescanning.
+                $ids[$id][]=$member;
             }
-            $lists[$key]=['node'=>$list,'ids'=>array_keys($ids)];
+            $lists[$key]=['node'=>$list,'members'=>$ids];
         }
         if($overBudget) {
             self::issue($out,null,['reason'=>'total_entity_bytes']);
@@ -150,7 +155,7 @@ final class SchemaStudioItemListGraph {
         }
         $resolved=[];$append=[];$conflicts=[];
         foreach($nodes as $id=>$node) {
-            if($node===null) {$conflicts[$id]='entity_identity_conflict';continue;}
+            if($node===null) {$conflicts[$id]=isset($sizeConflicts[$id])?'merged_entity_size':'entity_identity_conflict';continue;}
             if(array_key_exists($id,$legacy)) {
                 // Existing graphs are never overwritten or enriched silently. Only reuse compatible subsets.
                 if($legacy[$id]===null || self::merge($legacy[$id],$node)!==$legacy[$id]) {
@@ -164,9 +169,10 @@ final class SchemaStudioItemListGraph {
         $used=[];$generatedMembers=[];
         foreach($lists as $key=>$list) {
             $items=[];
-            foreach($list['ids'] as $id) {
+            foreach($list['members'] as $id=>$sources) {
                 if(!isset($resolved[$id])) {
-                    self::issue($out,$key,['reason'=>$conflicts[$id]??'unresolved_identity']);continue;
+                    foreach($sources as $member) self::issue($out,$key,['reason'=>$conflicts[$id]??'unresolved_identity','effect'=>'item_omitted']+$member);
+                    continue;
                 }
                 $used[$id]=true;$generatedMembers[$key][$id]=$legacy[$id]??$nodes[$id];
                 $items[]=['@type'=>'ListItem','position'=>count($items)+1,'item'=>['@id'=>$id]];

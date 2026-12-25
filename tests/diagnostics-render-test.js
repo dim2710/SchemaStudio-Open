@@ -48,4 +48,8 @@ let incompleteSummary=el('div');ctx.renderDiagnosticMessages([{level:'info',bloc
 ck(texts(incompleteSummary).includes('Сформировано: не установлено')&&!texts(incompleteSummary).includes('Не вошло: 201'),'001E missing final count not invented');
 let legacyWarning=el('div');ctx.renderDiagnosticMessages(legacyMessages,legacyWarning,'warning',levels);ck(!texts(legacyWarning).includes('Missing optional description')&&!texts(legacyWarning).includes('Найдено: 4'),'001E explicit severity filter stays exact');
 
+let late=el('div');ctx.itemPreviewDetails({previewOnly:true,issues:[{stage:'ItemList',instance:'list',item:{id:22},reason:'entity_identity_conflict',effect:'item_omitted'},{stage:'ItemList',instance:'list',item:{id:21},row:4,reason:'legacy_identity_conflict',effect:'item_omitted',source_type:'migx',source_key:'rows'},{stage:'ItemList',instance:'list',item:{id:21},gallery_item_id:7,reason:'merged_entity_size',effect:'item_omitted'},{stage:'ItemList',instance:'list',item:{id:23},reason:'entity_size',effect:'item_omitted'}]},late,true);
+ck(texts(late).includes('несовместимые определения')&&texts(late).includes('уже существующей сущностью')&&texts(late).includes('Совместные свойства')&&texts(late).includes('размер элемента')&&!texts(late).includes('Причина: entity_'),'001F specific late conflict and size explanations');
+ck(texts(late).includes('строка 4')&&texts(late).includes('Gallery #7')&&texts(late).includes('ресурс #22')&&texts(late).includes('Элемент исключён'),'001F late findings retain separate resource, MIGX and Gallery identity');
+
 console.log('DIAGNOSTICS RENDER '+count+'/'+count+' PASS (DOM double; not native browser)');

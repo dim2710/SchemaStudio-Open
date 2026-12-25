@@ -124,4 +124,22 @@ $missing=$gfind($conflicted['issues'],'missing',1);check(count($missing)===1&&($
 $unconfirmed=SchemaStudioItemListGraph::build($helper,$origin,[$instance]);
 check($unconfirmed['graph']===[]&&count($gfind($unconfirmed['issues'],'adapter_unavailable'))===1&&!isset($gd->issue(['stage'=>'ItemList']+$unconfirmed['issues'][0])['gallery_item_id']),'SS028 001D unavailable provider remains generic and inactive');
 
+// Image 2 has all selected properties and previously generated no property finding.
+$legacy=[['@type'=>'ImageObject','@id'=>'https://example.test/401/#gallery-image-2','name'=>'Different name']];
+$late=SchemaStudioItemListGraph::build($helper,$origin,[$instance],$legacy,$reader);
+$issues=$gfind($late['issues'],'legacy_identity_conflict',2);
+check(count($issues)===1&&($issues[0]['effect']??null)==='item_omitted'&&!isset($issues[0]['row'])&&!isset($issues[0]['resource_id'])&&$late['stats'][$instance['id']]['generated']===1,'SS028 001F late Gallery conflict identifies verified image without prior property issue');
+$reads=$mx->reads;$safe=$gd->issue(['stage'=>'ItemList']+$issues[0]);
+check(($safe['gallery_item_id']??null)===2&&($safe['item']['id']??null)===401&&($safe['source_type']??null)==='gallery-tv'&&($safe['source_tv']??null)==='album_id'&&!isset($safe['property'])&&!isset($safe['diagnostic_gallery_member'])&&$mx->reads===$reads,'SS028 001F late Gallery conflict safely projected without new Gallery query');
+$save=$mx->galleryItems[2]->data;$mx->galleryItems[2]->data['name']=str_repeat('n',1000);$mx->galleryItems[2]->data['description']=str_repeat('x',65000);
+$late=SchemaStudioItemListGraph::build($helper,$origin,[$instance],[],$reader);$issues=$gfind($late['issues'],'entity_size',2);
+check(count($issues)===1&&($issues[0]['effect']??null)==='item_omitted'&&$late['stats'][$instance['id']]['generated']===1,'SS028 001F oversized Gallery member attributed only after eligibility proof');
+$mx->galleryItems[2]->data=$save;
+$members=[['stale'=>true]];$g=SchemaStudioGalleryListSource::build($helper,$origin,$instance,null,$members);
+check($members===[]&&$g['issues']===[['reason'=>'adapter_unavailable']],'SS028 001F absent Gallery provider clears side channel');
+$members=[];$g=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$reader,$members);
+check(array_column(array_column($members,'diagnostic_gallery_member'),'item_id')===[2,1],'SS028 001F only accepted Gallery members populate side channel');
+$before=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$reader);
+check($before===$g,'SS028 001F optional side channel does not change adapter return');
+
 echo 'SS028 GALLERY ADAPTER PASS'.PHP_EOL;

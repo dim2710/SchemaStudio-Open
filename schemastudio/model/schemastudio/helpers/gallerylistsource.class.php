@@ -111,7 +111,8 @@ final class SchemaStudioGalleryListSource {
         return ['items'=>[],'found'=>0,'accepted'=>0,'excluded'=>0,'truncated'=>false,
             'issues'=>$reason===null?[]:[['reason'=>$reason]]];
     }
-    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instance,?SchemaStudioGalleryReader $reader=null) {
+    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instance,?SchemaStudioGalleryReader $reader=null,?array &$members=null) {
+        if ($members!==null) $members=[];
         SchemaStudioInstanceConfig::validate([$instance],SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields());
         $source=$instance['list']['source'];
         if (!in_array($source,['gallery','gallery-tv'],true) || $instance['itemType']!=='ImageObject')
@@ -136,7 +137,10 @@ final class SchemaStudioGalleryListSource {
             foreach($built['issues'] as $issue) $out['issues'][]=$issue+
                 ['diagnostic_gallery_member'=>['origin_id'=>(int)$origin->get('id'),'item_id'=>$row['id']]]+
                 ($built['node']===null?['effect'=>'item_omitted']:['diagnostic_entity_id'=>$built['node']['@id']]);
-            if ($built['node']!==null) $out['items'][]=$built['node'];
+            if ($built['node']!==null) {
+                if ($members!==null) $members[]=['diagnostic_gallery_member'=>['origin_id'=>(int)$origin->get('id'),'item_id'=>$row['id']]];
+                $out['items'][]=$built['node'];
+            }
         }
         $out['accepted']=count($out['items']);$out['excluded']=$out['found']-$out['accepted'];
         return $out;
