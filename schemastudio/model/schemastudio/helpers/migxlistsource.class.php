@@ -76,6 +76,8 @@ final class SchemaStudioMigxListSource {
         $result=self::emptyResult();
         $result['found']=$selected['found'];$result['truncated']=$selected['truncated'];
         $result['issues']=$selected['issues'];
+        foreach($result['issues'] as &$issue) if(isset($issue['row'])) $issue['effect']='item_omitted';
+        unset($issue);
         $type=$instance['itemType'];
         foreach($selected['rows'] as $entry) {
             $row=$entry['row'];$key=$entry['key'];
@@ -85,7 +87,8 @@ final class SchemaStudioMigxListSource {
             }
             $id=$url.'#migx-'.strtolower($type).'-'.hash('sha256',$tv."\0".$keyField."\0".$key);
             $built=SchemaStudioEntityBuilder::fromValues($helper,$type,$id,$values);
-            foreach($built['issues'] as $issue) $result['issues'][]=['row'=>$entry['index']]+$issue;
+            foreach($built['issues'] as $issue) $result['issues'][]=['row'=>$entry['index']]+$issue+
+                ($built['node']===null?['effect'=>'item_omitted']:['diagnostic_entity_id'=>$built['node']['@id']]);
             if ($built['node']!==null) $result['items'][]=$built['node'];
         }
         $result['accepted']=count($result['items']);

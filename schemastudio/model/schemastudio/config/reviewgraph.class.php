@@ -144,7 +144,17 @@ final class SchemaStudioReviewGraph {
             if ($agg===null || $ratings===null || $ratings===0 || $ratings<count($rated) ||
                 (is_array($v)&&array_key_exists('reviewCount',$v)&&($reviews===null||$reviews<$reviewCount)) ||
                 $mixedScale || ($scale!==null&&self::scale($agg)!==$scale)) {
-                $agg=null;$out['issues'][]=['reason'=>'invalid_authoritative_aggregate'];
+                $ratingFields=[];$fields=[];
+                foreach(['ratingValue','worstRating','bestRating'] as $field)
+                    if (!is_array($v)||self::number($v[$field]??null)===null) $ratingFields[]=$field;
+                $fields=$ratingFields;
+                if ($ratings===null||$ratings===0||$ratings<count($rated)) $fields[]='ratingCount';
+                if (is_array($v)&&array_key_exists('reviewCount',$v)&&($reviews===null||$reviews<$reviewCount)) $fields[]='reviewCount';
+                foreach($fields as $field) $out['issues'][]=['reason'=>'invalid_authoritative_aggregate','property'=>$field];
+                // A scale or cross-field inconsistency is not proof of a particular wrong property.
+                if (!$fields||($agg===null&&!$ratingFields)||$mixedScale||($agg!==null&&$scale!==null&&self::scale($agg)!==$scale))
+                    $out['issues'][]=['reason'=>'invalid_authoritative_aggregate'];
+                $agg=null;
             } else {
                 $agg['ratingCount']=$ratings;
                 if ($reviews!==null) $agg['reviewCount']=$reviews;

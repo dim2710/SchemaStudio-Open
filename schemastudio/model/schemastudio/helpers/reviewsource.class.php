@@ -134,6 +134,10 @@ final class SchemaStudioReviewSource {
         // Graph row numbers index the actual resolved array, not the source TV.
         // Only individually visible members can be identified in manager findings.
         foreach($out['issues'] as &$issue) {
+            if ($aggregate['mode']==='authoritative'&&($issue['reason']??null)==='invalid_authoritative_aggregate') {
+                $issue['diagnostic_member']=['kind'=>'aggregate','resource_id'=>(int)$origin->get('id')];
+                continue;
+            }
             $index=$issue['row']??null;
             if(!is_int($index)||$index<1||!isset($rows[$index-1])) continue;
             $entry=$rows[$index-1];$key=$entry['key'];

@@ -63,4 +63,15 @@ $r=$build([$x],$calc,true);
 check($r['graph'][0]['aggregateRating']['ratingValue']===1.0015,'SS028 narrow rating scale precision');
 $x=$base;$x[0]['review']=[['@id'=>'https://example.test/#existing']];
 check(!$build([],$auth,false,$x)['aggregateGenerated'],'SS028 aggregate does not modify unknown existing review collection');
+// Field findings must not change the authoritative acceptance predicate or invent a source value.
+$x=$auth;$x['values']['ratingCount']='';$x['values']['ratingValue']='INVALID-AGGREGATE-MARKER';
+$r=$build([],$x);$issues=array_values(array_filter($r['issues'],function($i){return $i['reason']==='invalid_authoritative_aggregate';}));
+check(!$r['aggregateGenerated']&&array_column($issues,'property')===['ratingValue','ratingCount']&&strpos(json_encode($issues),'INVALID-AGGREGATE-MARKER')===false,'SS028 001C independently invalid aggregate properties only');
+$x=$auth;$x['values']['reviewCount']='0';$r=$build($rows,$x);$issues=array_values(array_filter($r['issues'],function($i){return $i['reason']==='invalid_authoritative_aggregate';}));
+check(!$r['aggregateGenerated']&&array_column($issues,'property')===['reviewCount'],'SS028 001C known review count contradiction');
+$x=$auth;$x['values']['worstRating']='5';$x['values']['bestRating']='1';$r=$build([],$x);$issues=array_values(array_filter($r['issues'],function($i){return $i['reason']==='invalid_authoritative_aggregate';}));
+check(!$r['aggregateGenerated']&&$issues===[['reason'=>'invalid_authoritative_aggregate']],'SS028 001C ambiguous scale not attributed to arbitrary field');
+$x=$auth;$x['values']['ratingCount']='0';$x['values']['worstRating']='5';$x['values']['bestRating']='1';$r=$build([],$x);$issues=array_values(array_filter($r['issues'],function($i){return $i['reason']==='invalid_authoritative_aggregate';}));
+check(!$r['aggregateGenerated']&&$issues===[['reason'=>'invalid_authoritative_aggregate','property'=>'ratingCount'],['reason'=>'invalid_authoritative_aggregate']],'SS028 001C simultaneous independent and composite failure');
+
 echo 'SS028 REVIEW GRAPH PASS'.PHP_EOL;

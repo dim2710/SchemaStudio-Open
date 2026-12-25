@@ -117,3 +117,40 @@ dgcheck(($by['invalid_review_values']['row']??null)===2&&($by['invalid_review_da
 $blocked=pv($vm,$target+['reviewEvidence'=>json_encode(['ServicePage'=>$evidence])],$actual);
 $reviewIssues=array_values(array_filter($blocked['object']['issues']??[],function($i){return ($i['stage']??null)==='Review';}));
 dgcheck($blocked['success']&&count($reviewIssues)===1&&$reviewIssues[0]['reason']==='review_visibility_unconfirmed'&&!isset($reviewIssues[0]['item'])&&!isset($reviewIssues[0]['row']),'001B manager request cannot inject member evidence');
+
+// Final list membership, rather than only local property validation, determines the effect.
+$next=$diagCfg;$next['extension']['reviews']=[];$next['extension']['servicePricing']=null;
+$l=$diagList;$l['list']['value']='922,923,924';$l['properties']=['name'=>$mp('field','pagetitle'),'description'=>$mp('tv','diagDesc')];
+$m=$rowList;$m['properties']['description']=$mp('row','description');
+$next['instances']=[$l,$m];$member->tv['diagDesc']='';
+$origin->tv['diagRows']=json_encode([['MIGX_id'=>1,'description'=>'valid'],['MIGX_id'=>2,'title'=>'Good row'],['MIGX_id'=>3,'title'=>'Dup'],['MIGX_id'=>3,'title'=>'Dup2']]);
+$_SERVER['REQUEST_METHOD']='POST';$r=pv($vm,$target,$next);$all=$r['object']['issues']??[];
+$pick=function($issues,$instance,$property,$id=null,$row=null){foreach($issues as $i)if(($i['instance']??null)===$instance&&($i['property']??null)===$property&&($id===null||($i['resource_id']??null)===$id)&&($row===null||($i['row']??null)===$row))return $i;return [];};
+$a=$pick($all,$l['id'],'description',922);$b=$pick($all,$m['id'],'description',null,2);$c=$pick($all,$m['id'],'name',null,1);
+dgcheck($r['success']&&($a['effect']??null)==='property_omitted'&&($a['source_key']??null)==='diagDesc','001C resource included without missing optional property');
+dgcheck(($b['effect']??null)==='property_omitted'&&($b['source_key']??null)==='description'&&($b['row']??null)===2,'001C actual MIGX included without optional property');
+dgcheck(($c['effect']??null)==='item_omitted'&&($c['row']??null)===1,'001C missing required property excludes actual MIGX item');
+$dups=array_values(array_filter($all,function($i){return ($i['reason']??null)==='duplicate_row_key';}));
+dgcheck(count($dups)===2&&array_column($dups,'effect')===['item_omitted','item_omitted']&&array_column($dups,'row')===[3,4],'001C malformed duplicate source rows correctly omitted');
+dgcheck(strpos(json_encode($all),'diagnostic_entity_id')===false&&strpos(json_encode($all),'DIAGNOSTIC-PROTECTED-MARKER')===false,'001C internal identity and protected titles not returned');
+// Same member can be supplied by another list or omitted after conflicting definitions.
+$second=$l;$second['id']='i-'.str_repeat('d',32);$second['properties']['description']=$mp('field','description');$member->data['description']='Second source';
+$helper=new SchemaStudioResourceHelper($vm,false);
+$ls=SchemaStudioItemListGraph::build($helper,$origin,[$l,$second]);
+$a=$pick($ls['issues'],$l['id'],'description',922);
+dgcheck(($a['effect']??null)==='mapping_omitted'&&$ls['stats'][$l['id']]['generated']===1,'001C property supplied by compatible second definition not called absent');
+$second['properties']['name']=$mp('field','description');$ls=SchemaStudioItemListGraph::build($helper,$origin,[$l,$second]);
+$a=$pick($ls['issues'],$l['id'],'description',922);
+dgcheck(($a['effect']??null)==='item_omitted'&&$ls['stats'][$l['id']]['generated']===0&&$ls['stats'][$second['id']]['generated']===0,'001C late identity conflict cannot claim property-only omission');
+// An authoritative aggregate uses only the configured origin fields and trusted aggregate visibility.
+$next['instances']=[];$next['extension']['reviews']=[['subject'=>'ServicePage','config'=>['enabled'=>true,'list'=>null,'properties'=>[],'aggregate'=>['mode'=>'authoritative','properties'=>['ratingValue'=>$mp('tv','diagAvg'),'ratingCount'=>$mp('tv','diagCount'),'worstRating'=>$mp('tv','diagLow'),'bestRating'=>$mp('tv','diagHigh')]]]]];
+$origin->tv['diagAvg']='4.5';$origin->tv['diagLow']='1';$origin->tv['diagHigh']='5';$origin->tv['diagCount']='PRIVATE-AGGREGATE-MARKER';
+$rc=$next['extension']['reviews'][0]['config'];$ev=['origin'=>921,'context'=>'web','subject'=>$subject,'digest'=>SchemaStudioReviewSource::digest($rc),'eligible'=>[],'visible'=>[],'complete'=>true,'aggregateVisible'=>true];
+$candidate=SchemaStudioExtendedGraph::buildCandidate($vm,$helper,$origin,$next,$now,$zone,null,['ServicePage'=>$ev]);
+$project=new SchemaStudioManagerDiagnostics($vm,$helper,$origin,$next);$findings=array_map([$project,'issue'],$candidate['issues']);$a=array_values(array_filter($findings,function($i){return ($i['reason']??null)==='invalid_authoritative_aggregate';}))[0]??[];
+dgcheck(($a['property']??null)==='ratingCount'&&($a['source_key']??null)==='diagCount'&&($a['item']['id']??null)===921&&($a['review_subject']??null)==='ServicePage'&&($a['effect']??null)==='aggregate_omitted'&&strpos(json_encode($findings),'PRIVATE-AGGREGATE-MARKER')===false,'001C aggregate exact field mapping through actual composition');
+$fake=['stage'=>'Review','reason'=>'invalid_authoritative_aggregate','property'=>'ratingCount','review_subject'=>'ServicePage','diagnostic_member'=>['kind'=>'aggregate','resource_id'=>922]];
+$a=$project->issue($fake);dgcheck(!isset($a['item'])&&!isset($a['property'])&&!isset($a['source_key']),'001C aggregate wrong origin refused');
+$fake['diagnostic_member']['resource_id']=921;$fake['review_subject']='Product';$a=$project->issue($fake);dgcheck(!isset($a['item'])&&!isset($a['source_key']),'001C aggregate wrong subject refused');
+$r=pv($vm,$target+['reviewEvidence'=>json_encode(['ServicePage'=>$ev])],$next);$issues=array_values(array_filter($r['object']['issues']??[],function($i){return ($i['stage']??null)==='Review';}));
+dgcheck($r['success']&&count($issues)===1&&$issues[0]['reason']==='review_visibility_unconfirmed'&&!isset($issues[0]['item'])&&!isset($issues[0]['property']),'001C manager cannot supply aggregate visibility proof');

@@ -173,6 +173,8 @@ final class SchemaStudioExtendedGraph {
         if(!self::jsonFits($graph)) {
             self::addIssues($out,'General',[['reason'=>'combined_graph_budget']]);
             $out['jsonBudgetOk']=false;$out['nextTransition']=null;
+            foreach($out['issues'] as &$issue) if (($issue['stage']??null)==='ItemList'&&in_array($issue['effect']??null,['property_omitted','property_partial','mapping_omitted'],true)) $issue['effect']='item_omitted';
+            unset($issue);
             foreach($out['listStats'] as &$stats) {$stats['generated']=0;$stats['excluded']=$stats['found'];}unset($stats);
         } else $out['graph']=$graph;
         return self::finish($out);

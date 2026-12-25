@@ -65,6 +65,7 @@ final class SchemaStudioManagerDiagnostics {
         foreach (['stage','reason','instance','property'] as $field)
             if (($value=self::token($issue[$field]??null))!==null) $safe[$field]=$value;
         $safe['reason']=$safe['reason']??'candidate_issue';
+        if (($safe['stage']??null)==='Review'&&$safe['reason']==='invalid_authoritative_aggregate') return $this->aggregateIssue($issue,$safe);
         if (in_array($safe['stage']??null,['Service','Review'],true)) return $this->extendedIssue($issue,$safe);
         if (($safe['stage']??null)!=='ItemList') return $safe;
         $instance=$this->instances[$safe['instance']??'']??null;
@@ -85,6 +86,28 @@ final class SchemaStudioManagerDiagnostics {
             $safe['item']=$item;
             if (($list['source']??null)==='migx') $safe['row']=$row;
             else $safe['resource_id']=$id;
+            if (in_array($issue['effect']??null,['item_omitted','property_omitted','property_partial','mapping_omitted'],true)) $safe['effect']=$issue['effect'];
+        }
+        return $safe;
+    }
+
+    /** Authoritative aggregate findings have the origin as their source, not a review member. */
+    private function aggregateIssue(array $issue,array $safe) {
+        unset($safe['property']);
+        $member=$issue['diagnostic_member']??null;
+        if (!is_array($member)||($member['kind']??null)!=='aggregate'||($member['resource_id']??null)!==$this->origin) return $safe;
+        $subject=self::token($issue['review_subject']??null);$aggregate=null;
+        foreach($this->page['extension']['reviews']??[] as $r) {
+            if (($r['subject']??null)===$subject&&!empty($r['config']['enabled'])&&($r['config']['aggregate']['mode']??null)==='authoritative') {
+                $aggregate=$r['config']['aggregate'];break;
+            }
+        }
+        if ($aggregate===null||($item=$this->item($this->origin))===null) return $safe;
+        $safe['item']=$item;$safe['review_subject']=$subject;$safe['effect']='aggregate_omitted';
+        $property=$issue['property']??null;
+        if (in_array($property,['ratingValue','worstRating','bestRating','ratingCount','reviewCount'],true)) {
+            $safe['property']=$property;
+            $safe+=self::mapping($aggregate['properties'][$property]??null);
         }
         return $safe;
     }

@@ -58,4 +58,13 @@ check(!isset($build($x)['issues'][0]['diagnostic_member']),'SS028 001B absent ev
 $b->tv['score']='bad';$r=$build($c,$e($c));$by=array_column($r['issues'],null,'reason');
 check(($by['invalid_review_values']['diagnostic_member']['resource_id']??null)===803,'SS028 001B actual visible resource review attribution');
 
+$x=$c;$x['list']=null;$x['properties']=[];$x['aggregate']=['mode'=>'authoritative','properties'=>['ratingValue'=>$m('tv','avg'),'ratingCount'=>$m('tv','count'),'worstRating'=>$m('tv','low'),'bestRating'=>$m('tv','high')]];
+$origin->tv['avg']='4.5';$origin->tv['count']='PRIVATE-AGGREGATE-MARKER';$origin->tv['low']='1';$origin->tv['high']='5';
+$r=$build($x,$e($x,[],[]));$a=$r['issues'][0]??[];
+check(!$r['aggregateGenerated']&&($a['property']??null)==='ratingCount'&&($a['diagnostic_member']??null)===['kind'=>'aggregate','resource_id'=>801]&&strpos(json_encode($r),'PRIVATE-AGGREGATE-MARKER')===false,'SS028 001C actual authoritative aggregate source provenance');
+$r=$build($x,$e($x,[],[],true,false));
+check($r['issues']===[['reason'=>'aggregate_visibility_unconfirmed']],'SS028 001C hidden aggregate no property or member attribution');
+check($build($x)['issues']===[['reason'=>'review_visibility_unconfirmed']],'SS028 001C absent evidence no aggregate field disclosure');
+$origin->tv['count']='20';$r=$build($x,$e($x,[],[]));check($r['aggregateGenerated']&&$r['issues']===[],'SS028 001C valid aggregate unchanged');
+
 echo 'SS028 REVIEW SOURCE PASS'.PHP_EOL;

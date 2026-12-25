@@ -19,6 +19,24 @@ final class SchemaStudioItemListGraph {
         ++$out['issueCount'];
         if(count($out['issues'])<self::MAX_ISSUES) $out['issues'][]=['instance'=>$instance]+$issue;
     }
+    /** Resolve omission effects against actual list membership after all composition gates. */
+    private static function finishEffects(array &$out,array $generated) {
+        foreach($out['issues'] as &$issue) {
+            $id=$issue['diagnostic_entity_id']??null;
+            unset($issue['diagnostic_entity_id']);
+            if (!is_string($id)) continue;
+            $node=$generated[$issue['instance']][$id]??null;
+            if ($node===null) $issue['effect']='item_omitted';
+            elseif (($issue['reason']??null)==='partial') $issue['effect']='property_partial';
+            else {
+                // A compatible definition from another list or the legacy graph can supply the property.
+                $property=explode('.',(string)($issue['property']??''),2)[0];
+                $issue['effect']=array_key_exists($property,$node)?'mapping_omitted':'property_omitted';
+            }
+        }
+        unset($issue);
+    }
+
     private static function merge(array $a,array $b) {
         foreach($b as $key=>$v) {
             if(array_key_exists($key,$a) && $a[$key]!==$v) return null;
@@ -91,7 +109,8 @@ final class SchemaStudioItemListGraph {
                 $candidates=(function()use($helper,$origin,$instance,$selection,$key,&$out){
                     foreach($selection['items'] as $item) {
                         $built=SchemaStudioEntityBuilder::fromResource($helper,$origin,$item,$instance);
-                        foreach($built['issues'] as $issue) self::issue($out,$key,['resource_id'=>(int)$item->get('id')]+$issue);
+                        foreach($built['issues'] as $issue) self::issue($out,$key,['resource_id'=>(int)$item->get('id')]+$issue+
+                            ($built['node']===null?['effect'=>'item_omitted']:['diagnostic_entity_id'=>$built['node']['@id']]));
                         if($built['node']!==null) yield $built['node'];
                     }
                 })();
@@ -125,6 +144,7 @@ final class SchemaStudioItemListGraph {
         }
         if($overBudget) {
             self::issue($out,null,['reason'=>'total_entity_bytes']);
+            self::finishEffects($out,[]);
             $out['issuesTruncated']=$out['issueCount']>count($out['issues']);
             return $out;
         }
@@ -141,14 +161,14 @@ final class SchemaStudioItemListGraph {
                 $resolved[$id]=true;$append[$id]=$node;
             }
         }
-        $used=[];
+        $used=[];$generatedMembers=[];
         foreach($lists as $key=>$list) {
             $items=[];
             foreach($list['ids'] as $id) {
                 if(!isset($resolved[$id])) {
                     self::issue($out,$key,['reason'=>$conflicts[$id]??'unresolved_identity']);continue;
                 }
-                $used[$id]=true;
+                $used[$id]=true;$generatedMembers[$key][$id]=$legacy[$id]??$nodes[$id];
                 $items[]=['@type'=>'ListItem','position'=>count($items)+1,'item'=>['@id'=>$id]];
             }
             $n=count($items);
@@ -158,10 +178,11 @@ final class SchemaStudioItemListGraph {
         }
         foreach($append as $id=>$node) if(isset($used[$id])) $out['graph'][]=$node;
         if(self::size($out['graph'])>self::MAX_STAGED_BYTES) {
-            $out['graph']=[];
+            $out['graph']=[];$generatedMembers=[];
             foreach($out['stats'] as &$stats) {$stats['generated']=0;$stats['excluded']=$stats['found'];}unset($stats);
             self::issue($out,null,['reason'=>'total_graph_bytes']);
         }
+        self::finishEffects($out,$generatedMembers);
         $out['issuesTruncated']=$out['issueCount']>count($out['issues']);
         return $out;
     }
