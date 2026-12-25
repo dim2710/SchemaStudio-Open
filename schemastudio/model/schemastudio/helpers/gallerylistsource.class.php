@@ -133,7 +133,9 @@ final class SchemaStudioGalleryListSource {
             $values=[];
             foreach($instance['properties'] as $name=>$p) if ($p['enabled']) $values[$name]=$row[$p['value']]??null;
             $built=SchemaStudioEntityBuilder::fromValues($helper,'ImageObject',$url.'#gallery-image-'.$row['id'],$values);
-            foreach($built['issues'] as $issue) $out['issues'][]=$issue;
+            foreach($built['issues'] as $issue) $out['issues'][]=$issue+
+                ['diagnostic_gallery_member'=>['origin_id'=>(int)$origin->get('id'),'item_id'=>$row['id']]]+
+                ($built['node']===null?['effect'=>'item_omitted']:['diagnostic_entity_id'=>$built['node']['@id']]);
             if ($built['node']!==null) $out['items'][]=$built['node'];
         }
         $out['accepted']=count($out['items']);$out['excluded']=$out['found']-$out['accepted'];

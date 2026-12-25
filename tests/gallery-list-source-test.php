@@ -101,4 +101,27 @@ $graph=SchemaStudioItemListGraph::build($helper,$origin,[$instance],[],$reader);
 check(count($graph['graph'])===3&&$graph['graph'][0]['numberOfItems']===2,'SS028 Gallery ItemList composition');
 check($graph['graph'][0]['itemListElement'][0]['item']['@id']===$a['items'][0]['@id'],'SS028 Gallery graph preserves order');
 check(SchemaStudioItemListGraph::build($helper,$origin,[$instance])['graph']===[],'SS028 Gallery no automatic activation');
+// A trusted, eligible image has its own identity, never an identity of a MODX resource.
+require_once dirname(__DIR__).'/schemastudio/model/schemastudio/helpers/managerdiagnostics.class.php';
+$gdiag=SchemaStudioItemListGraph::build($helper,$origin,[$instance],[],$reader);
+$gfind=function($issues,$reason,$id=null){return array_values(array_filter($issues,function($i)use($reason,$id){return ($i['reason']??null)===$reason&&($id===null||($i['diagnostic_gallery_member']['item_id']??null)===$id);}));};
+$missing=$gfind($gdiag['issues'],'missing',1);
+check(count($missing)===1&&($missing[0]['property']??null)==='thumbnailUrl'&&($missing[0]['effect']??null)==='property_omitted'&&!isset($missing[0]['diagnostic_entity_id']),'SS028 001D actual Gallery optional property omitted and internal entity stripped');
+$gd=new SchemaStudioManagerDiagnostics($mx,$helper,$origin,['instances'=>[$instance]]);
+$reads=$mx->reads;$safe=$gd->issue(['stage'=>'ItemList']+$missing[0]);
+check(($safe['item']['id']??null)===401&&($safe['gallery_item_id']??null)===1&&($safe['source_key']??null)==='thumbnail'&&($safe['source_tv']??null)==='album_id'&&($safe['effect']??null)==='property_omitted'&&!isset($safe['resource_id'])&&!isset($safe['diagnostic_gallery_member'])&&$mx->reads===$reads,'SS028 001D manager Gallery identity, parent, configured source and no additional Gallery query');
+$privateIssues=$gfind($gdiag['issues'],'gallery_membership_denied');
+check(count($privateIssues)>0,'SS028 001D membership failure exists');
+$hidden=$gd->issue(['stage'=>'ItemList']+$privateIssues[0]);
+check(!isset($hidden['gallery_item_id'])&&!isset($hidden['row'])&&!isset($hidden['item']),'SS028 001D rejected Gallery membership has no manager identity');
+$spoof=['stage'=>'ItemList','instance'=>$instance['id'],'reason'=>'missing','property'=>'thumbnailUrl','row'=>7,'gallery_item_id'=>1,'resource_id'=>1];
+$hidden=$gd->issue($spoof);check(!isset($hidden['gallery_item_id'])&&!isset($hidden['row'])&&!isset($hidden['item']),'SS028 001D generic row and resource IDs not interpreted as Gallery provenance');
+$hidden=$gd->issue(array_replace($spoof,['diagnostic_gallery_member'=>['origin_id'=>402,'item_id'=>1]]));check(!isset($hidden['gallery_item_id'])&&!isset($hidden['item']),'SS028 001D wrong Gallery origin refused');
+$hidden=$gd->issue(array_replace($spoof,['diagnostic_gallery_member'=>['origin_id'=>401,'item_id'=>'1']]));check(!isset($hidden['gallery_item_id'])&&!isset($hidden['item']),'SS028 001D non-integer Gallery ID refused');
+$legacy=[['@type'=>'ImageObject','@id'=>'https://example.test/401/#gallery-image-1','name'=>'Incompatible existing name']];
+$conflicted=SchemaStudioItemListGraph::build($helper,$origin,[$instance],$legacy,$reader);
+$missing=$gfind($conflicted['issues'],'missing',1);check(count($missing)===1&&($missing[0]['effect']??null)==='item_omitted','SS028 001D late Gallery conflict overrides property-only effect');
+$unconfirmed=SchemaStudioItemListGraph::build($helper,$origin,[$instance]);
+check($unconfirmed['graph']===[]&&count($gfind($unconfirmed['issues'],'adapter_unavailable'))===1&&!isset($gd->issue(['stage'=>'ItemList']+$unconfirmed['issues'][0])['gallery_item_id']),'SS028 001D unavailable provider remains generic and inactive');
+
 echo 'SS028 GALLERY ADAPTER PASS'.PHP_EOL;

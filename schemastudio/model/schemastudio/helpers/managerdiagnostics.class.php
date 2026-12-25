@@ -79,12 +79,22 @@ final class SchemaStudioManagerDiagnostics {
             if (($tv=self::token($list['value']??null))!==null) $safe['source_tv']=$tv;
             $row=$issue['row']??null;
             if (is_int($row)&&$row>0&&$row<=200) $id=$this->origin;
+        } elseif (in_array($list['source']??null,['gallery','gallery-tv'],true)) {
+            // Never interpret a rejected reader row, raw album ID or resource ID as a Gallery member.
+            $gallery=$issue['diagnostic_gallery_member']??null;
+            $galleryId=is_array($gallery)?($gallery['item_id']??null):null;
+            if (($instance['itemType']??null)==='ImageObject'&&is_array($gallery)&&($gallery['origin_id']??null)===$this->origin&&
+                is_int($galleryId)&&$galleryId>0&&$galleryId<=4294967295) {
+                $id=$this->origin;
+                if ($list['source']==='gallery-tv'&&($tv=self::token($list['value']??null))!==null) $safe['source_tv']=$tv;
+            }
         } elseif (in_array($list['source']??null,['children','ids','parents','tv'],true)) {
             $id=$issue['resource_id']??null;
         }
         if (($item=$this->item($id))!==null) {
             $safe['item']=$item;
             if (($list['source']??null)==='migx') $safe['row']=$row;
+            elseif (in_array($list['source']??null,['gallery','gallery-tv'],true)) $safe['gallery_item_id']=$galleryId;
             else $safe['resource_id']=$id;
             if (in_array($issue['effect']??null,['item_omitted','property_omitted','property_partial','mapping_omitted'],true)) $safe['effect']=$issue['effect'];
         }
