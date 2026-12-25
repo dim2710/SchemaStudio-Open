@@ -69,3 +69,51 @@ $faqIssues=array_values(array_filter(array_map([$projector,'diagnostic'],$diagno
 dgcheck(count($faqIssues)>0&&($faqIssues[0]['item']['id']??null)===921&&($faqIssues[0]['source_key']??null)==='a'&&($faqIssues[0]['source_tv']??null)==='diagFaq','actual legacy FAQ row has correct source mapping');
 $faqNodes=array_values(array_filter($built['graph'],function($n){return ($n['@type']??null)==='FAQPage';}));
 dgcheck(count($faqNodes)===1&&count($faqNodes[0]['mainEntity'])===1&&$faqNodes[0]['mainEntity'][0]['name']==='Good question','invalid FAQ rows still excluded, valid graph retained');
+
+// Manager projection: use the same verified public/read policy and only configured mapping names.
+$extended=$diagCfg;
+$mp=function($source,$value){return ['enabled'=>true,'source'=>$source,'value'=>$value];};
+$card=['mode'=>'fixed','properties'=>['price'=>$mp('row','cost'),'previousPrice'=>$mp('row','old')]];
+$extended['extension']['servicePricing']=['mode'=>'tariffs','ordinary'=>null,'tariffs'=>['source'=>'migx','slots'=>[],'resources'=>null,'migx'=>['list'=>['source'=>'migx','value'=>'diagRows'],'card'=>$card]]];
+$extended['extension']['reviews']=[['subject'=>'ServicePage','config'=>['enabled'=>true,'list'=>['source'=>'migx','value'=>'diagRows'],'properties'=>['datePublished'=>$mp('row','date')],'aggregate'=>['mode'=>'none','properties'=>[]]]]];
+$p=new SchemaStudioManagerDiagnostics($dm,new SchemaStudioResourceHelper($dm,false),$origin,$extended);
+$a=$p->issue(['stage'=>'Service','reason'=>'invalid_previous_price','tariff'=>'row-secret','diagnostic_member'=>['kind'=>'migx','resource_id'=>921,'row'=>3]]);
+dgcheck(($a['row']??null)===3&&($a['property']??null)==='previousPrice'&&($a['effect']??null)==='property_omitted'&&($a['source_key']??null)==='old'&&($a['source_tv']??null)==='diagRows'&&!isset($a['tariff']),'001B tariff property omission with exact source and no raw key');
+$a=$p->issue(['stage'=>'Service','reason'=>'invalid_price','diagnostic_member'=>['kind'=>'migx','resource_id'=>921,'row'=>3]]);
+dgcheck(($a['effect']??null)==='item_omitted'&&($a['row']??null)===3&&!isset($a['property']),'001B composite price failure does not guess property');
+$a=$p->issue(['stage'=>'Review','reason'=>'invalid_review_date','review_subject'=>'ServicePage','row'=>1,'diagnostic_member'=>['kind'=>'migx','resource_id'=>921,'row'=>3]]);
+dgcheck(($a['row']??null)===3&&($a['property']??null)==='datePublished'&&($a['source_key']??null)==='date'&&($a['effect']??null)==='property_omitted','001B visible review exact row and date omission');
+$a=$p->issue(['stage'=>'Review','reason'=>'invalid_review_values','review_subject'=>'ServicePage','row'=>2,'resource_id'=>922]);
+dgcheck(!isset($a['row'])&&!isset($a['item']),'001B generic ordinal never identifies review');
+$a=$p->issue(['stage'=>'Review','reason'=>'invalid_review_date','review_subject'=>'Product','diagnostic_member'=>['kind'=>'migx','resource_id'=>921,'row'=>3]]);
+dgcheck(!isset($a['item'])&&!isset($a['row']),'001B wrong subject refused');
+$a=$p->issue(['stage'=>'Service','reason'=>'invalid_price','diagnostic_member'=>['kind'=>'migx','resource_id'=>923,'row'=>3]]);
+dgcheck(!isset($a['item'])&&!isset($a['row']),'001B wrong parent refused');
+$extended['extension']['reviews'][0]['config']['list']=['source'=>'ids','value'=>'922,923,924'];
+$p=new SchemaStudioManagerDiagnostics($dm,new SchemaStudioResourceHelper($dm,false),$origin,$extended);
+foreach([923,924,999] as $id){$a=$p->issue(['stage'=>'Review','reason'=>'invalid_review_values','review_subject'=>'ServicePage','diagnostic_member'=>['kind'=>'resource','resource_id'=>$id]]);dgcheck(!isset($a['item'])&&!isset($a['resource_id']),'001B protected review identity refused '.$id);}
+// Actual candidate processor: valid service offer remains, invalid tariff is independently excluded.
+$actual=$diagCfg;$actual['instances']=[];
+$actual['extension']['servicePricing']=['mode'=>'tariffs','ordinary'=>['mode'=>'fixed','properties'=>[]],
+    'tariffs'=>['source'=>'migx','slots'=>[],'resources'=>null,'migx'=>['list'=>['source'=>'migx','value'=>'diagRows'],'card'=>$card]]];
+$origin->tv['diagRows']=json_encode([['MIGX_id'=>1,'cost'=>'100 RUB','old'=>'PRIVATE-INVALID-OLD'],['MIGX_id'=>2,'cost'=>'PRIVATE-INVALID-COST','old'=>'200 RUB']]);
+$_SERVER['REQUEST_METHOD']='POST';$r=pv($vm,$target,$actual);
+$actualIssues=array_values(array_filter($r['object']['issues']??[],function($i){return ($i['stage']??null)==='Service';}));
+$by=array_column($actualIssues,null,'reason');$node=pvfind($r,'https://example.test/921/#service');
+dgcheck($r['success']&&count($node['offers']??[])===1&&($by['invalid_previous_price']['row']??null)===1&&($by['invalid_price']['row']??null)===2,'001B actual candidate processor distinguishes partial and excluded tariff');
+dgcheck(($by['invalid_previous_price']['source_key']??null)==='old'&&strpos(json_encode($r),'PRIVATE-INVALID')===false,'001B actual candidate has mapping, no resolved price values');
+// Trusted synthetic visibility is passed internally, never through the manager request.
+$actual['extension']['reviews']=[['subject'=>'ServicePage','config'=>['enabled'=>true,'list'=>['source'=>'migx','value'=>'diagReview'],'properties'=>['authorName'=>$mp('row','author'),'body'=>$mp('row','body'),'datePublished'=>$mp('row','date')],'aggregate'=>['mode'=>'none','properties'=>[]]]]];
+$origin->tv['diagReview']=json_encode([['MIGX_id'=>1,'author'=>'Hidden author','body'=>'Hidden body'],['MIGX_id'=>2,'author'=>'','body'=>'Invalid author'],['MIGX_id'=>3,'author'=>'Visible author','body'=>'Visible body','date'=>'bad']]);
+$rc=$actual['extension']['reviews'][0]['config'];$keys=array_map(function($k)use($rc){return SchemaStudioReviewSource::rowKey($rc['list'],(string)$k);},[1,2,3]);
+$helper=new SchemaStudioResourceHelper($vm,false);$subject=$helper->makeUrl(921).'#service';
+$evidence=['origin'=>921,'context'=>'web','subject'=>$subject,'digest'=>SchemaStudioReviewSource::digest($rc),'eligible'=>$keys,'visible'=>[$keys[2],$keys[1]],'complete'=>true,'aggregateVisible'=>false];
+$zone=new DateTimeZone('UTC');$now=new DateTimeImmutable('2026-12-25T10:00:00Z');
+$candidate=SchemaStudioExtendedGraph::buildCandidate($vm,$helper,$origin,$actual,$now,$zone,null,['ServicePage'=>$evidence]);
+$project=new SchemaStudioManagerDiagnostics($vm,$helper,$origin,$actual);
+$reviewIssues=array_map([$project,'issue'],array_values(array_filter($candidate['issues'],function($i){return ($i['stage']??null)==='Review';})));
+$by=array_column($reviewIssues,null,'reason');
+dgcheck(($by['invalid_review_values']['row']??null)===2&&($by['invalid_review_date']['row']??null)===3&&($by['invalid_review_date']['review_subject']??null)==='ServicePage','001B actual composition preserves review subject and actual rows');
+$blocked=pv($vm,$target+['reviewEvidence'=>json_encode(['ServicePage'=>$evidence])],$actual);
+$reviewIssues=array_values(array_filter($blocked['object']['issues']??[],function($i){return ($i['stage']??null)==='Review';}));
+dgcheck($blocked['success']&&count($reviewIssues)===1&&$reviewIssues[0]['reason']==='review_visibility_unconfirmed'&&!isset($reviewIssues[0]['item'])&&!isset($reviewIssues[0]['row']),'001B manager request cannot inject member evidence');

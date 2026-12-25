@@ -46,4 +46,16 @@ $x=$c;$x['list']=null;$x['properties']=[];$x['aggregate']=['mode'=>'authoritativ
 $r=$build($x,$e($x,[],[]));check($r['aggregateGenerated']&&$r['graph'][0]['aggregateRating']['ratingCount']===20,'SS028 authoritative independent origin TV');
 check(!$build($x,$e($x,[],[],true,false))['aggregateGenerated'],'SS028 authoritative visibility required');
 $origin->tv['count']='';check(!$build($x,$e($x,[],[]))['aggregateGenerated'],'SS028 missing count not invented');
+$x=$c;$x['list']=['source'=>'migx','value'=>'rows'];$x['properties']=['authorName'=>$m('row','author'),'body'=>$m('row','text'),'ratingValue'=>$m('row','score'),'worstRating'=>$m('row','low'),'bestRating'=>$m('row','high'),'datePublished'=>$m('row','date')];
+$origin->tv['rows']=json_encode([['MIGX_id'=>1,'author'=>'First','text'=>'A','score'=>'5','low'=>'1','high'=>'5'],['MIGX_id'=>2,'author'=>'','text'=>'B','score'=>'5','low'=>'1','high'=>'5'],['MIGX_id'=>3,'author'=>'Third','text'=>'C','score'=>'4','low'=>'1','high'=>'5','date'=>'bad']]);
+$k1=SchemaStudioReviewSource::rowKey($x['list'],'1');$k2=SchemaStudioReviewSource::rowKey($x['list'],'2');$k3=SchemaStudioReviewSource::rowKey($x['list'],'3');
+$r=$build($x,$e($x,[$k1,$k2,$k3],[$k3,$k2,$k1]));$by=array_column($r['issues'],null,'reason');
+check(($by['invalid_review_date']['diagnostic_member']['row']??null)===3&&($by['invalid_review_values']['diagnostic_member']['row']??null)===2,'SS028 001B review renderer order maps to actual rows');
+$r=$build($x,$e($x,[$k1,$k2,$k3],[$k3]));$by=array_column($r['issues'],null,'reason');
+check(isset($by['invalid_review_values'])&&!isset($by['invalid_review_values']['diagnostic_member']),'SS028 001B hidden aggregate member has no attributable identity');
+check(($by['invalid_review_date']['diagnostic_member']['resource_id']??null)===801,'SS028 001B review parent exact');
+check(!isset($build($x)['issues'][0]['diagnostic_member']),'SS028 001B absent evidence no member provenance');
+$b->tv['score']='bad';$r=$build($c,$e($c));$by=array_column($r['issues'],null,'reason');
+check(($by['invalid_review_values']['diagnostic_member']['resource_id']??null)===803,'SS028 001B actual visible resource review attribution');
+
 echo 'SS028 REVIEW SOURCE PASS'.PHP_EOL;

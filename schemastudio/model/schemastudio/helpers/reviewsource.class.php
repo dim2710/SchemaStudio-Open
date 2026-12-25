@@ -96,16 +96,22 @@ final class SchemaStudioReviewSource {
             !is_bool($evidence['complete']??null) || !is_bool($evidence['aggregateVisible']??null) ||
             !self::evidenceKeys($evidence['eligible']??null) || !self::evidenceKeys($evidence['visible']??null) ||
             array_diff($evidence['visible'],$evidence['eligible'])) return self::emptyResult($graph,'review_visibility_unconfirmed');
-        $list=$config['list'];$items=[];$issues=[];$complete=$evidence['complete'];
+        $list=$config['list'];$items=[];$members=[];$issues=[];$complete=$evidence['complete'];
         if ($list!==null) {
             if ($list['source']==='migx') {
                 $selected=SchemaStudioMigxListSource::readRows($helper,$origin,$list['value'],$list['rowKey']??'MIGX_id');
-                foreach($selected['rows'] as $entry) $items[self::rowKey($list,$entry['key'])]=$entry['row'];
+                foreach($selected['rows'] as $entry) {
+                    $key=self::rowKey($list,$entry['key']);$items[$key]=$entry['row'];
+                    $members[$key]=['kind'=>'migx','resource_id'=>(int)$origin->get('id'),'row'=>$entry['index']];
+                }
                 $issues=$selected['issues'];
             } else {
                 $selected=SchemaStudioResourceListSource::select($helper,$origin,$list);
                 foreach($selected['items'] as $item) {
-                    if ($helper->isPublic($item,$origin->get('context_key'))) $items[self::resourceKey($item->get('id'))]=$item;
+                    if ($helper->isPublic($item,$origin->get('context_key'))) {
+                        $key=self::resourceKey($item->get('id'));$items[$key]=$item;
+                        $members[$key]=['kind'=>'resource','resource_id'=>(int)$item->get('id')];
+                    }
                 }
             }
             if ($selected['truncated'] || count($items)!==$selected['found'] || $issues) $complete=false;
@@ -125,6 +131,15 @@ final class SchemaStudioReviewSource {
         if ($aggregate['mode']==='authoritative') $aggregate['values']=self::values($helper,$origin,$config['aggregate']['properties']);
         if (!$evidence['aggregateVisible'] && $mode!=='none') $issues[]=['reason'=>'aggregate_visibility_unconfirmed'];
         $out=SchemaStudioReviewGraph::build($helper,$origin,$graph,$subject,$rows,$aggregate,$complete);
+        // Graph row numbers index the actual resolved array, not the source TV.
+        // Only individually visible members can be identified in manager findings.
+        foreach($out['issues'] as &$issue) {
+            $index=$issue['row']??null;
+            if(!is_int($index)||$index<1||!isset($rows[$index-1])) continue;
+            $entry=$rows[$index-1];$key=$entry['key'];
+            if($entry['visible']===true&&isset($members[$key])) $issue['diagnostic_member']=$members[$key];
+        }
+        unset($issue);
         $out['issues']=array_merge($issues,$out['issues']);
         return $out;
     }

@@ -65,7 +65,7 @@ final class SchemaStudioManagerDiagnostics {
         foreach (['stage','reason','instance','property'] as $field)
             if (($value=self::token($issue[$field]??null))!==null) $safe[$field]=$value;
         $safe['reason']=$safe['reason']??'candidate_issue';
-        // Do not infer a source row from a filtered review or tariff ordinal.
+        if (in_array($safe['stage']??null,['Service','Review'],true)) return $this->extendedIssue($issue,$safe);
         if (($safe['stage']??null)!=='ItemList') return $safe;
         $instance=$this->instances[$safe['instance']??'']??null;
         if (!$instance||empty($instance['enabled'])) return $safe;
@@ -86,6 +86,55 @@ final class SchemaStudioManagerDiagnostics {
             if (($list['source']??null)==='migx') $safe['row']=$row;
             else $safe['resource_id']=$id;
         }
+        return $safe;
+    }
+
+    /** Only consume adapter-produced member provenance; never interpret generic ordinals. */
+    private function extendedIssue(array $issue,array $safe) {
+        $member=$issue['diagnostic_member']??null;
+        $reason=$safe['reason'];$stage=$safe['stage'];$extension=$this->page['extension']??[];
+        $card=null;$list=null;$kind=is_array($member)?($member['kind']??null):null;
+        if ($stage==='Service') {
+            $pricing=$extension['servicePricing']??null;
+            if (!is_array($pricing)) return $safe;
+            if ($kind==='ordinary'&&($pricing['mode']??null)==='ordinary') $card=$pricing['ordinary'];
+            elseif (($pricing['mode']??null)==='tariffs') {
+                $t=$pricing['tariffs'];
+                if ($kind==='slot'&&$t['source']==='slots') {
+                    foreach($t['slots'] as $slot) if($slot['enabled']&&$slot['key']===($member['slot']??null)) {
+                        $card=$slot['card'];break;
+                    }
+                } elseif ($kind==='resource'&&$t['source']==='resources') {$card=$t['resources']['card'];$list=$t['resources']['list'];}
+                elseif ($kind==='migx'&&$t['source']==='migx') {$card=$t['migx']['card'];$list=$t['migx']['list'];}
+            }
+            $partial=['invalid_previous_price'=>'previousPrice','invalid_name'=>'name','invalid_description'=>'description'];
+            $excluded=['invalid_price_mode','invalid_price','price_precision','range_terms_conflict','inverted_range','invalid_validity','inverted_validity','expired_offer','future_offer','invalid_row','invalid_row_key','duplicate_row_key'];
+            if (isset($partial[$reason])) {$safe['effect']='property_omitted';$safe['property']=$partial[$reason];}
+            elseif (in_array($reason,$excluded,true)) {$safe['effect']='item_omitted';if($reason==='invalid_price_mode')$safe['property']='mode';}
+        } else {
+            $subject=self::token($issue['review_subject']??null);
+            $review=null;
+            foreach($extension['reviews']??[] as $r) if(($r['subject']??null)===$subject&&!empty($r['config']['enabled'])) {$review=$r['config'];break;}
+            if (!$review) return $safe;
+            $safe['review_subject']=$subject;
+            $list=$review['list'];
+            if ($list!==null&&(($kind==='migx'&&$list['source']==='migx')||($kind==='resource'&&in_array($list['source'],['children','ids','parents','tv'],true))))
+                $card=['properties'=>$review['properties']];
+            if ($reason==='invalid_review_date') {$safe['effect']='property_omitted';$safe['property']='datePublished';}
+            elseif(in_array($reason,['invalid_review_values','invalid_or_duplicate_review','review_identity_collision','invalid_row','invalid_row_key','duplicate_row_key'],true)) $safe['effect']='item_omitted';
+        }
+        // An unavailable or unconfirmed source remains a general finding without identity.
+        if ($card===null||!is_array($member)) return $safe;
+        $id=$member['resource_id']??null;$row=$member['row']??null;
+        if (in_array($kind,['ordinary','slot','migx'],true)&&$id!==$this->origin) return $safe;
+        if ($kind==='migx'&&(!is_int($row)||$row<1||$row>200)) return $safe;
+        if (($item=$this->item($id))===null) return $safe;
+        $safe['item']=$item;
+        if ($kind==='slot'&&($slot=self::token($member['slot']??null))!==null) $safe['slot']=$slot;
+        if ($kind==='resource') $safe['resource_id']=$id;
+        if ($kind==='migx') {$safe['row']=$row;if(($tv=self::token($list['value']??null))!==null)$safe['source_tv']=$tv;}
+        $safe+=self::mapping($card['properties'][$safe['property']??'']??null);
+        if (!isset($safe['source_type'])) $safe+=self::mapping($list,true);
         return $safe;
     }
 

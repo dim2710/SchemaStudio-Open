@@ -52,12 +52,15 @@ final class SchemaStudioServicePriceSource {
         if (!$origin || !$helper->isPublic($origin)) return self::emptyResult('excluded_origin');
         if ($config['mode']==='ordinary') {
             $card=self::card($helper,$origin,$config['ordinary']);
-            return SchemaStudioServicePricing::build(['mode'=>'ordinary','ordinary'=>$card['pricing']],$now,$zone);
+            $out=SchemaStudioServicePricing::build(['mode'=>'ordinary','ordinary'=>$card['pricing']],$now,$zone);
+            foreach($out['issues'] as &$issue) $issue['diagnostic_member']=['kind'=>'ordinary','resource_id'=>(int)$origin->get('id')];
+            unset($issue);return $out;
         }
-        $t=$config['tariffs'];$resolved=[];$issues=[];
+        $t=$config['tariffs'];$resolved=[];$issues=[];$members=[];
         if ($t['source']==='slots') {
             foreach($t['slots'] as $slot) {
                 if (!$slot['enabled']) continue;
+                $members[$slot['key']]=['kind'=>'slot','resource_id'=>(int)$origin->get('id'),'slot'=>$slot['key']];
                 $resolved[]=['key'=>$slot['key'],'enabled'=>true]+self::card($helper,$origin,$slot['card']);
             }
         } elseif ($t['source']==='resources') {
@@ -67,7 +70,9 @@ final class SchemaStudioServicePriceSource {
                 return self::emptyResult('tariff_source_budget');
             foreach($selected['items'] as $item) {
                 if (!$helper->isPublic($item,$origin->get('context_key'))) continue;
-                $resolved[]=['key'=>'resource-'.(int)$item->get('id'),'enabled'=>true]+self::card($helper,$item,$draft['card']);
+                $key='resource-'.(int)$item->get('id');
+                $members[$key]=['kind'=>'resource','resource_id'=>(int)$item->get('id')];
+                $resolved[]=['key'=>$key,'enabled'=>true]+self::card($helper,$item,$draft['card']);
             }
         } else {
             $draft=$t['migx'];$list=$draft['list'];
@@ -75,12 +80,17 @@ final class SchemaStudioServicePriceSource {
             if ($selected['truncated'] || $selected['found']>SchemaStudioServicePricing::MAX_TARIFFS)
                 return self::emptyResult('tariff_source_budget');
             $issues=$selected['issues'];
+            foreach($issues as &$issue) if(isset($issue['row'])) $issue['diagnostic_member']=['kind'=>'migx','resource_id'=>(int)$origin->get('id'),'row'=>$issue['row']];
+            unset($issue);
             foreach($selected['rows'] as $row) {
                 $key='row-'.hash('sha256',$list['value']."\0".($list['rowKey']??'MIGX_id')."\0".$row['key']);
+                $members[$key]=['kind'=>'migx','resource_id'=>(int)$origin->get('id'),'row'=>$row['index']];
                 $resolved[]=['key'=>$key,'enabled'=>true]+self::card($helper,$row['row'],$draft['card']);
             }
         }
         $out=SchemaStudioServicePricing::build(['mode'=>'tariffs','tariffs'=>$resolved],$now,$zone);
+        foreach($out['issues'] as &$issue) if(isset($members[$issue['tariff']??''])) $issue['diagnostic_member']=$members[$issue['tariff']];
+        unset($issue);
         $out['issues']=array_merge($issues,$out['issues']);
         return $out;
     }

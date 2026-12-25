@@ -165,7 +165,9 @@ final class SchemaStudioExtendedGraph {
                 self::addIssues($out,'Review',[['reason'=>'review_subject_ambiguous']]);continue;
             }
             $review=SchemaStudioReviewSource::build($helper,$origin,$graph,$subject,$r['config'],$reviewEvidence[$r['subject']]??null);
-            $graph=$review['graph'];self::addIssues($out,'Review',$review['issues']);
+            $graph=$review['graph'];
+            $reviewIssues=[];foreach($review['issues'] as $issue) $reviewIssues[]=isset($issue['diagnostic_member'])?(['review_subject'=>$r['subject']]+$issue):$issue;
+            self::addIssues($out,'Review',$reviewIssues);
         }
         $out['diagnostics']=$diag->toArray();
         if(!self::jsonFits($graph)) {

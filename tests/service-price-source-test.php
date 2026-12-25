@@ -64,4 +64,19 @@ $x=$config;$x['mode']='tariffs';$x['tariffs']['source']='migx';$x['tariffs']['mi
 try{$build($x);throw new RuntimeException('missing active source accepted');}catch(InvalidArgumentException $e){check(true,'SS028 active source required');}
 $x=$config;$x['ordinary']['properties']['price']=$map('manual','0 RUB');
 check($build($x)['offers'][0]['price']==='0','SS028 ordinary manual true zero');
+// Actual adapter provenance, without using resolved values or a filtered ordinal.
+$c=$config;$c['mode']='tariffs';$c['tariffs']['source']='migx';
+$origin->tv['rows']=json_encode([['MIGX_id'=>7,'mode'=>'fixed','price'=>'bad','currency'=>'RUB'],['MIGX_id'=>8,'mode'=>'fixed','price'=>'12','currency'=>'RUB'],['MIGX_id'=>9,'mode'=>'fixed','price'=>'bad','currency'=>'RUB']]);
+$r=$build($c);$find=array_values(array_filter($r['issues'],function($i){return ($i['reason']??null)==='invalid_price';}));
+check(count($r['offers'])===1&&array_column(array_column($find,'diagnostic_member'),'row')===[1,3],'SS028 001B actual tariff rows survive filtering');
+check(($find[1]['diagnostic_member']['resource_id']??null)===501,'SS028 001B tariff row parent');
+$origin->tv['rows']=json_encode([['MIGX_id'=>7,'mode'=>'fixed','price'=>'12','currency'=>'RUB'],['MIGX_id'=>7,'mode'=>'fixed','price'=>'12','currency'=>'RUB'],['MIGX_id'=>8,'mode'=>'fixed','price'=>'bad','currency'=>'RUB']]);
+$r=$build($c);$find=array_values(array_filter($r['issues'],function($i){return ($i['reason']??null)==='invalid_price';}));
+check(count($find)===1&&($find[0]['diagnostic_member']['row']??null)===3,'SS028 001B tariff after duplicate rows retains source index');
+$c=$config;$c['mode']='tariffs';$c['tariffs']['source']='slots';$c['tariffs']['slots'][0]['card']['properties']['price']=$map('manual','bad');
+$r=$build($c);check(($r['issues'][0]['diagnostic_member']['slot']??null)==='a'&&count($r['offers'])===1,'SS028 001B stable slot identity');
+$c=$config;$c['mode']='tariffs';$c['tariffs']['source']='resources';$a->tv['cost']='bad';
+$r=$build($c);$find=array_values(array_filter($r['issues'],function($i){return ($i['reason']??null)==='invalid_price';}));
+check(count($r['offers'])===1&&count($find)===1&&($find[0]['diagnostic_member']['resource_id']??null)===502,'SS028 001B actual resource tariff attribution with private member excluded');
+
 echo 'SS028 SERVICE PRICE SOURCES PASS'.PHP_EOL;
