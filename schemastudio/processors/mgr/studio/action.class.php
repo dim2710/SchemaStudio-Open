@@ -25,7 +25,8 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         try {
             if (!$this->checkPermissions())return $this->failure('Недостаточно прав.');
             if (in_array($op,['save','reset','global_save','settings_save','versioned_save','versioned_reset'],true) && (isset($_SERVER['REQUEST_METHOD']) || PHP_SAPI!=='cli') && ($_SERVER['REQUEST_METHOD']??'')!=='POST')return $this->failure('Для изменения настроек требуется POST.');
-            if (in_array($op,['versioned_read','versioned_save','versioned_reset','versioned_import','versioned_export'],true)) return $this->_versionedAction($op,$path);
+            if ($op==='versioned_preview' && (isset($_SERVER['REQUEST_METHOD']) || PHP_SAPI!=='cli') && ($_SERVER['REQUEST_METHOD']??'')!=='POST')return $this->failure('Для расширенного предпросмотра требуется POST.');
+            if (in_array($op,['versioned_read','versioned_save','versioned_reset','versioned_import','versioned_export','versioned_preview'],true)) return $this->_versionedAction($op,$path);
             if (strpos((string)$op,'global_')===0)return $this->_globalAction($op,$studio);
             if ($op==='overview')return $this->_overview();
             if ($op==='directory')return $this->_directory();
@@ -155,6 +156,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
                 return $this->success('', ['config'=>$c,'warnings'=>$warnings]+$target);
             }
             $c=$global?SchemaStudioGlobalEnvelope::decode($raw):SchemaStudioConfigEnvelope::decode($raw);
+            if ($op==='versioned_preview') return $this->_candidatePreview($path,$target,$c);
             if ($op==='versioned_export')
                 return $this->success('', ['file'=>$global?SchemaStudioGlobalEnvelope::pack($c):SchemaStudioConfigEnvelope::pack($c,$scope)]+$target);
             if ($op!=='versioned_save') throw new InvalidArgumentException('SS028: unknown operation');
@@ -179,6 +181,73 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             return $this->failure('SS028: конфликт редакции или ошибка хранения. Перечитайте конфигурацию.');
         }
     }
+    /** Candidate preview is intentionally independent of publication and storage mutation.
+     * Never accept a caller-supplied profile, visibility evidence, clock or Gallery adapter. */
+    private function _candidatePreview($path,array $target,array $draft) {
+        $m=$this->modx;$scope=$target['scope'];$key=$target['key'];
+        require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/extendedgraph.class.php');
+        $helper=new SchemaStudioResourceHelper($m,false);
+        if ($scope==='global') {
+            $rid=$this->_versionedId('global_resource_id');
+            $origin=$m->getObject(SchemaStudioModxCompat::model('modResource'),['id'=>$rid,'context_key'=>$key,'deleted'=>0,'published'=>1]);
+        } else {
+            $rid=$this->_versionedId('resource_id');$tid=$this->_versionedId('template_id',true);
+            $origin=$m->getObject(SchemaStudioModxCompat::model('modResource'),['id'=>$rid,'template'=>$tid,'deleted'=>0,'published'=>1]);
+        }
+        if (!$helper->isPublic($origin,$scope==='global'?$key:null))
+            return $this->failure('SS028: выберите публичный тестовый ресурс выбранной области.');
+        $context=(string)$origin->get('context_key');
+        if (!SchemaStudioGlobalConfig::context($m,$context))
+            return $this->failure('SS028: контекст тестового ресурса недоступен.');
+        if ($scope==='global') {
+            // Use the effective stored page, never a request-supplied page override.
+            $state=SchemaStudioVersionedStorage::read($m,'resource',$rid);
+            if (!$state['exists']) $state=SchemaStudioVersionedStorage::read($m,'template',(int)$origin->get('template'));
+            if ($state['legacy']) return $this->failure('SS028: для расширенного предпросмотра нужна конфигурация страницы 2.x.');
+            $page=$state['config']??SchemaStudioTemplateConfig::emptyConfig();$global=$draft;
+        } else {
+            // The page draft applies to the selected test resource. Global settings
+            // come exclusively from its actual context, not arbitrary request data.
+            $page=$draft;
+            $global=SchemaStudioVersionedStorage::read($m,'global',$context)['config'];
+        }
+        $settings=[];
+        foreach (['site_url','site_name','cultureKey'] as $name)
+            $settings[$name]=SchemaStudioGlobalConfig::setting($m,$context,$name);
+        $profile=['context'=>$context,'config'=>$global,'settings'=>$settings];
+        // Use the server's configured timezone; native cache/timezone parity is a later gate.
+        $zone=new DateTimeZone(date_default_timezone_get());$now=new DateTimeImmutable('now',$zone);
+        $result=SchemaStudioExtendedGraph::buildCandidate($m,$helper,$origin,$page,$now,$zone,$profile,[],null);
+        $diagnostics=array_slice($result['diagnostics'],0,500);
+        // Keep only structured diagnostic keys, never source values or excluded identities.
+        $issues=[];
+        foreach ($result['issues'] as $issue) {
+            $safe=[];
+            foreach (['stage','reason','instance','property'] as $field) {
+                $value=$issue[$field]??null;
+                if (is_string($value)&&strlen($value)<=128&&preg_match('/^[A-Za-z0-9_.:-]+$/D',$value)) $safe[$field]=$value;
+            }
+            // Resource IDs here are assigned only by ItemList's publicly eligible resource branch.
+            if (($safe['stage']??null)==='ItemList'&&isset($issue['resource_id'])&&is_int($issue['resource_id'])&&$issue['resource_id']>0)
+                $safe['resource_id']=$issue['resource_id'];
+            if (isset($issue['row'])&&is_int($issue['row'])&&$issue['row']>0) $safe['row']=$issue['row'];
+            if (!isset($safe['reason'])) $safe['reason']='candidate_issue';
+            $issues[]=$safe;
+        }
+        // The modal may display these reasons before full per-item diagnostics UI is integrated.
+        $warnings=['Расширенный предпросмотр: данные не сохранены; совпадение с опубликованной страницей ещё не подтверждено.'];
+        if ($result['issuesTruncated']||count($result['diagnostics'])>500) $warnings[]='Часть диагностических сообщений сокращена.';
+        if (!$result['jsonBudgetOk']) $warnings[]='Превышен допустимый размер JSON-LD.';
+        return $this->success('', $target+[
+            'resource'=>['id'=>$rid,'context'=>$context,'name'=>$origin->get('pagetitle'),'url'=>$helper->makeUrl($rid)],
+            'graph'=>['@context'=>'https://schema.org','@graph'=>$result['graph']],
+            'diagnostics'=>$diagnostics,'issues'=>$issues,'issueCount'=>$result['issueCount'],
+            'issuesTruncated'=>$result['issuesTruncated'],'diagnosticsTruncated'=>count($result['diagnostics'])>500,
+            'listStats'=>$result['listStats'],'nextTransition'=>$result['nextTransition'],
+            'previewOnly'=>true,'jsonBudgetOk'=>$result['jsonBudgetOk'],'timezone'=>$zone->getName(),'warnings'=>$warnings
+        ]);
+    }
+
     private function _saveSettings() {
         $raw=$this->getProperty('settings_json','');
         if (!is_string($raw)||strlen($raw)>1024)return $this->failure('Некорректные настройки.');
