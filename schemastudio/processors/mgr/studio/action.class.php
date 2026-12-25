@@ -24,7 +24,8 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         $op=$this->getProperty('op');$tid=(int)$this->getProperty('template_id');$rid=(int)$this->getProperty('resource_id');
         try {
             if (!$this->checkPermissions())return $this->failure('Недостаточно прав.');
-            if (in_array($op,['save','reset','global_save','settings_save'],true) && (isset($_SERVER['REQUEST_METHOD']) || PHP_SAPI!=='cli') && ($_SERVER['REQUEST_METHOD']??'')!=='POST')return $this->failure('Для изменения настроек требуется POST.');
+            if (in_array($op,['save','reset','global_save','settings_save','versioned_save','versioned_reset'],true) && (isset($_SERVER['REQUEST_METHOD']) || PHP_SAPI!=='cli') && ($_SERVER['REQUEST_METHOD']??'')!=='POST')return $this->failure('Для изменения настроек требуется POST.');
+            if (in_array($op,['versioned_read','versioned_save','versioned_reset','versioned_import','versioned_export'],true)) return $this->_versionedAction($op,$path);
             if (strpos((string)$op,'global_')===0)return $this->_globalAction($op,$studio);
             if ($op==='overview')return $this->_overview();
             if ($op==='directory')return $this->_directory();
@@ -80,6 +81,83 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if (!$resource)return $this->failure('Выберите тестовый ресурс.');
             $result=$studio->buildGraph($rid,$config);return $this->success('',array('graph'=>array('@context'=>'https://schema.org','@graph'=>$result['graph']),'values'=>isset($result['values'])?$result['values']:array(),'diagnostics'=>$result['diagnostics'],'resource'=>array('id'=>$rid,'name'=>$resource->get('pagetitle'),'url'=>$this->modx->makeUrl($rid,$resource->get('context_key'),'','full'))));
         } catch (InvalidArgumentException $e) {return $this->failure($e->getMessage());} catch (Throwable $e) {$this->modx->log(1,'[SchemaStudio] '.$e->getMessage());return $this->failure('Ошибка чтения или сохранения данных. Проверьте журнал MODX.');}
+    }
+    private function _versionedId($name,$allowZero=false) {
+        $raw=$this->getProperty($name,null);
+        if ((!is_int($raw)&&!is_string($raw))||!preg_match('/^(0|[1-9][0-9]{0,9})$/D',(string)$raw)
+            ||(float)$raw>4294967295||(!$allowZero&&(int)$raw===0))
+            throw new InvalidArgumentException('SS028: invalid target ID');
+        return (int)$raw;
+    }
+
+    /** Revision-aware manager path. Extended drafts can be transferred, but not
+     * persisted by the manager until the renderer and CMP activation gate. */
+    private function _versionedAction($op,$path) {
+        try {
+            require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/versionedstorage.class.php');
+            $m=$this->modx;$scope=$this->getProperty('scope',null);
+            if (!in_array($scope,['template','resource','global'],true))
+                throw new InvalidArgumentException('SS028: invalid scope');
+            $global=$scope==='global';
+            if ($global) {
+                $key=$this->getProperty('context_key',null);
+                if (!is_string($key)||strtolower($key)==='mgr'||!SchemaStudioGlobalConfig::context($m,$key))
+                    throw new InvalidArgumentException('SS028: invalid context');
+            } else {
+                $tid=$this->_versionedId('template_id',true);
+                if ($tid>0&&!$m->getObject(SchemaStudioModxCompat::model('modTemplate'),$tid))
+                    throw new InvalidArgumentException('SS028: template not found');
+                $key=$tid;
+                if ($scope==='resource') {
+                    $key=$this->_versionedId('resource_id');
+                    $r=$m->getObject(SchemaStudioModxCompat::model('modResource'),['id'=>$key,'template'=>$tid,'deleted'=>0]);
+                    if (!$r||!$r->checkPolicy('view')||
+                        (in_array($op,['versioned_save','versioned_reset'],true)&&!$r->checkPolicy('save')))
+                        throw new InvalidArgumentException('SS028: resource unavailable');
+                }
+            }
+            $target=['scope'=>$scope,'key'=>$key];
+            if ($op==='versioned_read')
+                return $this->success('',SchemaStudioVersionedStorage::read($m,$scope,$key)+$target);
+            if ($op==='versioned_reset') {
+                if ($scope!=='resource') throw new InvalidArgumentException('SS028: resource reset only');
+                $current=SchemaStudioVersionedStorage::read($m,$scope,$key);
+                if (($current['config']['version']??null)==='2.1')
+                    return $this->failure('SS028: расширенный формат пока не активирован.');
+                return $this->success('',SchemaStudioVersionedStorage::resetResource($m,$key,$this->getProperty('revision',null))+$target);
+            }
+            $raw=$this->getProperty('config_json',null);
+            if (!is_string($raw)||strlen($raw)>262144)
+                throw new InvalidArgumentException('SS028: invalid configuration size');
+            if ($op==='versioned_import') {
+                $c=$global?SchemaStudioGlobalEnvelope::unpack($raw):SchemaStudioConfigEnvelope::unpack($raw,$scope);
+                $warnings=$global?['Проверьте URL, адрес и контакты.']:SchemaStudioConfigTransfer::warnings($m,$c);
+                if (in_array($c['version'],['2.1','1.1'],true))
+                    $warnings[]='Расширенный черновик: проверьте источники, идентификаторы и связи перед активацией.';
+                // Imported drafts never acquire a storage revision or cause a write.
+                return $this->success('', ['config'=>$c,'warnings'=>$warnings]+$target);
+            }
+            $c=$global?SchemaStudioGlobalEnvelope::decode($raw):SchemaStudioConfigEnvelope::decode($raw);
+            if ($op==='versioned_export')
+                return $this->success('', ['file'=>$global?SchemaStudioGlobalEnvelope::pack($c):SchemaStudioConfigEnvelope::pack($c,$scope)]+$target);
+            if ($op!=='versioned_save') throw new InvalidArgumentException('SS028: unknown operation');
+            if ($c['version']!==($global?'1.0':'2.0'))
+                return $this->failure('SS028: расширенный формат пока не активирован.');
+            $saved=SchemaStudioVersionedStorage::save($m,$scope,$key,$c,$this->getProperty('revision',null));
+            $warnings=[];
+            if ($global) {
+                $warnings=$this->_globalCollisionWarnings($key,$saved['config']);
+                try {if (!$m->getCacheManager()->refresh(['resource'=>[]]))$warnings[]='Очистите кэш MODX вручную.';}
+                catch (Throwable $e) {$warnings[]='Очистите кэш MODX вручную.';}
+            }
+            return $this->success('Сохранено',$saved+$target+['warnings'=>$warnings]);
+        } catch (InvalidArgumentException $e) {
+            return $this->failure('SS028: неверная или защищённая конфигурация либо область.');
+        } catch (Throwable $e) {
+            // Avoid returning raw SQL, stored JSON or resource data in errors/logs.
+            if (method_exists($this->modx,'log')) $this->modx->log(1,'[SchemaStudio] Revision-aware manager operation failed.');
+            return $this->failure('SS028: конфликт редакции или ошибка хранения. Перечитайте конфигурацию.');
+        }
     }
     private function _saveSettings() {
         $raw=$this->getProperty('settings_json','');
