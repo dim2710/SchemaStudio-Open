@@ -6,7 +6,9 @@ if (PHP_SAPI !== 'cli' && (!defined('MODX_CORE_PATH') ||
 
 /** Manager-only translation bootstrap. Never derive language from the previewed resource. */
 final class SchemaStudioManagerLexicon {
-    public static function diagnostics($modx) {
+    public static function diagnostics($modx) {return self::topic($modx,'diagnostics','schemastudio.diagnostic.');}
+    public static function cmp($modx) {return self::topic($modx,'cmp','schemastudio.cmp.');}
+    private static function topic($modx,$topic,$prefix) {
         $culture=$modx->getOption('cultureKey',null,'en');
         // MODX 2 uses manager_language; MODX 3 stores the active manager language in cultureKey.
         $version=is_callable([$modx,'getVersionData'])?$modx->getVersionData():[];
@@ -17,12 +19,12 @@ final class SchemaStudioManagerLexicon {
         $language=is_string($culture)&&preg_match('/^ru(?:[-_][a-zA-Z0-9_-]+)?$/iD',$culture)?'ru':'en';
         // Bundled topic defines the finite allowlist and fallback when a native entry is unavailable.
         $_lang=[];
-        require dirname(__DIR__,3).'/lexicon/'.$language.'/diagnostics.inc.php';
+        require dirname(__DIR__,3).'/lexicon/'.$language.'/'.$topic.'.inc.php';
         $loaded=false;
         if (isset($modx->lexicon)&&is_callable([$modx->lexicon,'load'])&&is_callable([$modx,'lexicon'])) {
-            $loaded=$modx->lexicon->load($language.':schemastudio:diagnostics')!==false;
+            $loaded=$modx->lexicon->load($language.':schemastudio:'.$topic)!==false;
         }
-        $out=[];$prefix='schemastudio.diagnostic.';
+        $out=[];
         foreach($_lang as $key=>$fallback) {
             if (strpos($key,$prefix)!==0) continue;
             $value=$loaded?$modx->lexicon($key,[],$language):null;

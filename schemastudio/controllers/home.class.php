@@ -21,7 +21,7 @@ class SchemaStudioHomeManagerController extends SchemaStudioManagerController {
         $url=SchemaStudioModxCompat::assetsUrl($this->modx); $info=require dirname(__DIR__).'/version.php'; $version=$info['version'].'-'.$info['release'];
         $this->addCss($url.'mgr/css/studio.css?v='.rawurlencode($version));
         require_once dirname(__DIR__).'/model/schemastudio/helpers/managerlexicon.class.php';
-        $this->addHtml('<script>window.SchemaStudioCMP='.json_encode(array('connector'=>$url.'connector.php','version'=>$version,'resource_id'=>isset($_GET['resource_id'])?(int)$_GET['resource_id']:0,'diagnosticLexicon'=>SchemaStudioManagerLexicon::diagnostics($this->modx)),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';</script>');
+        $this->addHtml('<script>window.SchemaStudioCMP='.json_encode(array('connector'=>$url.'connector.php','version'=>$version,'resource_id'=>isset($_GET['resource_id'])?(int)$_GET['resource_id']:0,'diagnosticLexicon'=>SchemaStudioManagerLexicon::diagnostics($this->modx),'cmpLexicon'=>SchemaStudioManagerLexicon::cmp($this->modx)),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';</script>');
         $this->addJavascript($url.'mgr/js/studio.js?v='.rawurlencode($version));
     }
     /** MODX lifecycle hook; data is loaded through the authorized connector. */

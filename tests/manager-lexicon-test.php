@@ -32,3 +32,15 @@ $m->lexicon->ok=false;$r=SchemaStudioManagerLexicon::diagnostics($m);lcCheck($r[
 $m->lexicon->ok=true;$m->overrides['schemastudio.diagnostic.preview_title']='</script><script>marker</script>';
 $r=SchemaStudioManagerLexicon::diagnostics($m);$j=json_encode($r,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
 lcCheck(strpos($j,'</script>')===false&&json_decode($j,true)===$r,'bootstrap JSON hex encoding retains text safely');
+
+$cr=lcTopic('ru','cmp');$ce=lcTopic('en','cmp');
+lcCheck(count($cr)===177&&array_keys($cr)===array_keys($ce),'CMP key parity');
+$m=new SS028LexiconModxDouble();$m->culture='en';$r=SchemaStudioManagerLexicon::cmp($m);
+lcCheck($r['overview']==='Overview'&&$r['save']==='Save'&&end($m->lexicon->topics)==='en:schemastudio:cmp','CMP native English topic');
+$m->version='2.8.6-pl';$m->managerLanguage='ru';$r=SchemaStudioManagerLexicon::cmp($m);
+lcCheck($r['overview']==='Обзор'&&$r['save']==='Сохранить','CMP uses same manager language selection');
+$m->version='3.2.5-pl';$m->culture='en';$m->overrides=['schemastudio.cmp.overview'=>'Custom overview','schemastudio.cmp.save'=>"\xff"];$r=SchemaStudioManagerLexicon::cmp($m);
+lcCheck($r['overview']==='Custom overview'&&$r['save']==='Save'&&!isset($r['preview_title_invalid']),'CMP native override and invalid entry fallback');
+$m->lexicon->ok=false;$r=SchemaStudioManagerLexicon::cmp($m);
+lcCheck($r['overview']==='Overview'&&$r['resource_count']==='Resources: ','CMP bundled fallback preserves spacing');
+$d=SchemaStudioManagerLexicon::diagnostics($m);lcCheck($d['preview_title']==='JSON-LD preview'&&!isset($d['overview']),'CMP and diagnostic topics remain separate');
