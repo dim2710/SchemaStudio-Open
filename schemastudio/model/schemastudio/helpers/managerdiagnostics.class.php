@@ -177,12 +177,27 @@ final class SchemaStudioManagerDiagnostics {
         if (!is_array($c)) return $diagnostic;
         $block=$this->page['blocks'][$diagnostic['block']??'']??[];
         $property=self::token($c['property']??null);
+        $effect=$c['effect']??null;$priceGroup=($c['price_group']??null)===true&&$property==='offers.price';
+        $conflict=$c['price_conflict']??null;
+        unset($c['effect'],$c['price_group'],$c['price_conflict']);
+        $diagnostic['context']=$c;
+        // Do not echo literal configured ID lists or raw conflict values in manager findings.
+        if (in_array($diagnostic['block']??null,['RelatedServices','CompanyServices','FAQPage'],true)&&
+            in_array($c['source']??null,['children','ids','parents','tv'],true)&&
+            is_int($c['found']??null)&&is_int($c['accepted']??null)&&is_int($c['excluded']??null)) {
+            $diagnostic['message']='Найдено: '.$c['found'].', доступно: '.$c['accepted'].', исключено источником: '.$c['excluded'].'.';
+            $diagnostic+=self::mapping($block['list']??null,true);
+        }
+        if ($priceGroup) {
+            $labels=['currency'=>'валюты','unit'=>'единицы измерения','quantity'=>'количества'];
+            $diagnostic['message']='Цена пропущена: '.(is_string($conflict)&&isset($labels[$conflict])?'конфликт '.$labels[$conflict].'. ':'некорректные или конфликтующие условия. ').'Проверьте источники цены, валюты, единицы и количества.';
+        }
         if (isset($c['row'])&&($block['list']['source']??null)==='migx') {
             if (in_array($property,['question','answer'],true))
                 $diagnostic+=self::mapping(['enabled'=>true,'source'=>'row','value'=>$block['list'][$property]??null]);
             else $diagnostic+=self::mapping($block['list'],true);
             if (($tv=self::token($block['list']['value']??null))!==null) $diagnostic['source_tv']=$tv;
-        } else $diagnostic+=self::mapping($block['properties'][$property]??null);
+        } elseif (!$priceGroup) $diagnostic+=self::mapping($block['properties'][$property]??null);
         if (!array_key_exists('resource_id',$c)) return $diagnostic;
         $id=$c['resource_id'];
         // Exclusion metadata from the legacy preview is not a proof of eligibility.
@@ -195,6 +210,7 @@ final class SchemaStudioManagerDiagnostics {
             return $diagnostic;
         }
         $diagnostic['item']=$item;
+        if (in_array($effect,['item_omitted','property_omitted','mapping_omitted'],true)) $diagnostic['effect']=$effect;
         if (is_int($c['row']??null)&&$c['row']>0&&$c['row']<=200&&$id===$this->origin
             &&($block['list']['source']??null)==='migx') $diagnostic['row']=$c['row'];
         return $diagnostic;

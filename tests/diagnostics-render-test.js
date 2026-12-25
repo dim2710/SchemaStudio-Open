@@ -40,4 +40,12 @@ ck(flatten(gallery).filter(n=>n.tag==='h3'&&n.text.includes('Изображен�
 ck(flatten(gallery).filter(n=>n.tag==='a').length===1&&flatten(gallery).filter(n=>n.tag==='a')[0].href==='?a=resource/update&id=21'&&!texts(gallery).includes('строка '),'001D only authorized parent edit link, no fictitious Gallery resource');
 let rawGallery=el('div');ctx.itemPreviewDetails({previewOnly:true,issues:[{stage:'ItemList',gallery_item_id:99,reason:'gallery_item_unavailable'}]},rawGallery,true);ck(!texts(rawGallery).includes('Gallery #99'),'001D Gallery identity without parent not displayed');
 
+let legacyProblems=el('div'),legacyMessages=[{level:'info',block:'RelatedServices',message:'source counters',context:{source:'ids',found:4,accepted:3,excluded:1}},{level:'success',block:'RelatedServices',message:'block built',context:{status:'generated',count:2}},{level:'info',block:'RelatedServices',message:'Missing optional description',item:{id:22},effect:'property_omitted'},{level:'info',block:'RelatedServices',message:'Missing separate currency mapping',item:{id:22},effect:'mapping_omitted'},{level:'info',block:'RelatedServices',message:'ordinary info'}];
+ctx.renderDiagnosticMessages(legacyMessages,legacyProblems,'problems',levels);
+ck(texts(legacyProblems).includes('Свойство пропущено')&&texts(legacyProblems).includes('Значение этого источника пропущено')&&!texts(legacyProblems).includes('ordinary info'),'001E enabled optional omission shown in problems filter');
+ck(texts(legacyProblems).includes('Найдено: 4')&&texts(legacyProblems).includes('Сформировано: 2')&&texts(legacyProblems).includes('Не вошло: 2')&&!texts(legacyProblems).includes('source counters'),'001E legacy final and source summary retained separately');
+let incompleteSummary=el('div');ctx.renderDiagnosticMessages([{level:'info',block:'FAQPage',message:'raw count',context:{source:'migx',found:201}}],incompleteSummary,'problems',levels);
+ck(texts(incompleteSummary).includes('Сформировано: не установлено')&&!texts(incompleteSummary).includes('Не вошло: 201'),'001E missing final count not invented');
+let legacyWarning=el('div');ctx.renderDiagnosticMessages(legacyMessages,legacyWarning,'warning',levels);ck(!texts(legacyWarning).includes('Missing optional description')&&!texts(legacyWarning).includes('Найдено: 4'),'001E explicit severity filter stays exact');
+
 console.log('DIAGNOSTICS RENDER '+count+'/'+count+' PASS (DOM double; not native browser)');

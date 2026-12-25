@@ -102,7 +102,7 @@ final class SchemaStudioExtendedGraph {
             unset($p);
         }
         $diag=new SchemaStudioDiagnostics();
-        $built=(new SchemaStudioTemplateGraph($modx,$helper,$diag,false))->build($origin,$legacy);
+        $built=(new SchemaStudioTemplateGraph($modx,$helper,$diag,false,true))->build($origin,$legacy);
         $graph=$built['graph'];
         if($extension['servicePricing']!==null) {
             $id=$url.'#service';$i=self::find($graph,$id,['Service']);
@@ -173,6 +173,17 @@ final class SchemaStudioExtendedGraph {
         if(!self::jsonFits($graph)) {
             self::addIssues($out,'General',[['reason'=>'combined_graph_budget']]);
             $out['jsonBudgetOk']=false;$out['nextTransition']=null;
+            // Legacy block counters and effects must agree with the withheld final candidate.
+            foreach($out['diagnostics'] as &$finding) {
+                if (!in_array($finding['block']??null,['RelatedServices','CompanyServices','FAQPage'],true)) continue;
+                if (($finding['context']['status']??null)==='generated') {
+                    $finding['level']='info';$finding['message']='Блок не включён в итоговый граф: превышен лимит.';
+                    $finding['context']['status']='skipped';$finding['context']['count']=0;
+                }
+                if (in_array($finding['context']['effect']??null,['property_omitted','mapping_omitted'],true))
+                    $finding['context']['effect']='item_omitted';
+            }
+            unset($finding);
             foreach($out['issues'] as &$issue) if (($issue['stage']??null)==='ItemList'&&in_array($issue['effect']??null,['property_omitted','property_partial','mapping_omitted'],true)) $issue['effect']='item_omitted';
             unset($issue);
             foreach($out['listStats'] as &$stats) {$stats['generated']=0;$stats['excluded']=$stats['found'];}unset($stats);

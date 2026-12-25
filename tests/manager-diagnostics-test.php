@@ -154,3 +154,87 @@ $a=$project->issue($fake);dgcheck(!isset($a['item'])&&!isset($a['property'])&&!i
 $fake['diagnostic_member']['resource_id']=921;$fake['review_subject']='Product';$a=$project->issue($fake);dgcheck(!isset($a['item'])&&!isset($a['source_key']),'001C aggregate wrong subject refused');
 $r=pv($vm,$target+['reviewEvidence'=>json_encode(['ServicePage'=>$ev])],$next);$issues=array_values(array_filter($r['object']['issues']??[],function($i){return ($i['stage']??null)==='Review';}));
 dgcheck($r['success']&&count($issues)===1&&$issues[0]['reason']==='review_visibility_unconfirmed'&&!isset($issues[0]['item'])&&!isset($issues[0]['property']),'001C manager cannot supply aggregate visibility proof');
+
+// Legacy list diagnostics: actual builder, both preview modes, and authorized projection.
+$legacyModx=new DiagnosticPermissionModx();
+$legacyOrigin=new modResource(['id'=>931,'pagetitle'=>'Origin'],['diagFaqLegacy'=>json_encode([
+    ['q'=>'Same question','a'=>'First answer'],['q'=>'Same question','a'=>'Duplicate answer'],['q'=>'Incomplete'],42
+])]);
+$legacyOne=new modResource(['id'=>932,'pagetitle'=>'Same question'],['diagLegacyName'=>'First service','diagLegacyPrice'=>'100 RUB','diagLegacyCurrency'=>'EUR','diagLegacyAnswer'=>'First answer']);
+$legacyTwo=new modResource(['id'=>933,'pagetitle'=>'Same question'],['diagLegacyName'=>'Second service','diagLegacyPrice'=>'200 RUB','diagLegacyCurrency'=>'','diagLegacyAnswer'=>'Second answer']);
+$legacyThree=new modResource(['id'=>934,'pagetitle'=>'No service name']);
+$legacyDenied=new modResource(['id'=>935,'pagetitle'=>'LEGACY-PROTECTED-TITLE','deny'=>true]);
+$legacyModx->resources=[$legacyOrigin,$legacyOne,$legacyTwo,$legacyThree,$legacyDenied];$legacyModx->resource=$legacyOrigin;$legacyModx->user=versionUser(true,true);
+$legacyHelper=new SchemaStudioResourceHelper($legacyModx,false);
+$legacyMap=function($source,$value){return ['enabled'=>true,'source'=>$source,'value'=>$value];};
+$legacyConfig=SchemaStudioTemplateConfig::emptyConfig();$legacyConfig['enabled']=true;
+$legacyConfig['blocks']['RelatedServices']=['enabled'=>true,'list'=>['source'=>'ids','value'=>'932,933,934,935'],'properties'=>[
+    'name'=>$legacyMap('tv','diagLegacyName'),'description'=>$legacyMap('tv','diagLegacyDescription'),
+    'offers.price'=>$legacyMap('tv','diagLegacyPrice'),'offers.priceCurrency'=>$legacyMap('tv','diagLegacyCurrency')]];
+$legacyConfig['blocks']['CompanyServices']=$legacyConfig['blocks']['RelatedServices'];
+$legacyConfig['blocks']['FAQPage']=['enabled'=>true,'list'=>['source'=>'migx','value'=>'diagFaqLegacy','question'=>'q','answer'=>'a'],'properties'=>[
+    'question'=>$legacyMap('field','pagetitle'),'answer'=>$legacyMap('field','content')]];
+$legacyConfig=SchemaStudioTemplateConfig::validate($legacyConfig,true);
+$legacyRun=function($cfg,$preview,$candidate=false)use($legacyModx,$legacyHelper,$legacyOrigin){
+    $collector=new SchemaStudioDiagnostics();
+    $built=(new SchemaStudioTemplateGraph($legacyModx,$legacyHelper,$collector,$preview,$candidate))->build($legacyOrigin,$cfg);
+    $projector=new SchemaStudioManagerDiagnostics($legacyModx,$legacyHelper,$legacyOrigin,$cfg,$preview);
+    return [$built['graph'],$collector->toArray(),array_map([$projector,'diagnostic'],$collector->toArray())];
+};
+list($legacyGraph,$legacyRaw,$legacyProjected)=$legacyRun($legacyConfig,true);
+list($legacyPublic,$legacyPublicRaw)=$legacyRun($legacyConfig,false);
+list($legacyCandidate,$legacyCandidateRaw,$legacyCandidateProjected)=$legacyRun($legacyConfig,false,true);
+$legacyPick=function($findings,$block,$property,$id,$row=null){foreach($findings as $d)if(($d['block']??null)===$block&&($d['context']['property']??null)===$property&&($d['item']['id']??null)===$id&&($row===null||($d['row']??null)===$row))return $d;return [];};
+$legacyFind=function($graph,$type){foreach($graph as $n)if(($n['@type']??null)===$type)return $n;return [];};
+$legacyItems=$legacyFind($legacyGraph,'ItemList')['itemListElement']??[];
+$legacyCatalog=$legacyFind($legacyGraph,'OfferCatalog')['itemListElement']??[];
+dgcheck($legacyGraph===$legacyPublic&&$legacyGraph===$legacyCandidate&&count($legacyItems)===2&&count($legacyCatalog)===2,'001E legacy graph unchanged across public and diagnostic modes');
+$a=$legacyPick($legacyProjected,'RelatedServices','description',932);
+dgcheck(($a['effect']??null)==='property_omitted'&&($a['level']??null)==='info'&&($a['source_key']??null)==='diagLegacyDescription','001E enabled optional property classified without promoting severity');
+$a=$legacyPick($legacyProjected,'RelatedServices','name',934);$b=$legacyPick($legacyProjected,'RelatedServices','description',934);
+dgcheck(($a['effect']??null)==='item_omitted'&&($b['effect']??null)==='item_omitted','001E missing required name overrides optional property effect');
+$a=$legacyPick($legacyProjected,'RelatedServices','offers.priceCurrency',933);
+dgcheck(($a['effect']??null)==='mapping_omitted'&&($legacyItems[1]['item']['offers']['priceCurrency']??null)==='RUB','001E valid inline currency not reported absent');
+$a=$legacyPick($legacyProjected,'RelatedServices','offers.price',932);
+dgcheck(($a['effect']??null)==='property_omitted'&&!isset($a['source_key'])&&strpos($a['message']??'','конфликт валюты')!==false&&strpos(json_encode($legacyProjected),'100 RUB')===false&&strpos(json_encode($legacyProjected),'(EUR)')===false,'001E composite price conflict projected without resolved values');
+$a=$legacyPick($legacyProjected,'CompanyServices','offers.price',932);
+dgcheck(($a['effect']??null)==='property_omitted'&&isset($legacyCatalog[0]['itemOffered'])&&!isset($legacyCatalog[0]['price']),'001E catalog service survives invalid price');
+$a=$legacyPick($legacyProjected,'FAQPage','question',931,2);$b=$legacyPick($legacyProjected,'FAQPage','answer',931,3);
+dgcheck(($a['effect']??null)==='item_omitted'&&($a['source_key']??null)==='q'&&($b['effect']??null)==='item_omitted'&&($b['source_key']??null)==='a','001E actual duplicate and incomplete FAQ rows attributed');
+$badRows=array_values(array_filter($legacyProjected,function($d){return ($d['block']??null)==='FAQPage'&&($d['row']??null)===4;}));
+dgcheck(count($badRows)===1&&($badRows[0]['effect']??null)==='item_omitted','001E malformed FAQ row omitted');
+$summary=array_values(array_filter($legacyProjected,function($d){return ($d['block']??null)==='RelatedServices'&&isset($d['context']['found']);}))[0]??[];
+dgcheck(($summary['context']['found']??null)===4&&($summary['context']['accepted']??null)===3&&($summary['context']['excluded']??null)===1&&strpos($summary['message']??'','935')===false&&strpos(json_encode($legacyProjected),'LEGACY-PROTECTED-TITLE')===false,'001E legacy selection counts retained without raw configured IDs or protected title');
+$dupe='Повторяющийся вопрос FAQ исключён.';
+dgcheck(!in_array($dupe,array_column($legacyPublicRaw,'message'),true)&&in_array($dupe,array_column($legacyCandidateRaw,'message'),true)&&($legacyPick($legacyCandidateProjected,'FAQPage','question',931,2)['effect']??null)==='item_omitted','001E additional FAQ diagnostic manager only');
+$resourceFaq=$legacyConfig;$resourceFaq['blocks']['FAQPage']['list']=['source'=>'ids','value'=>'932,933,934,935'];$resourceFaq['blocks']['FAQPage']['properties']['answer']=$legacyMap('tv','diagLegacyAnswer');
+list($faqGraph,$faqRaw,$faqProjected)=$legacyRun($resourceFaq,true);
+$a=$legacyPick($faqProjected,'FAQPage','question',933);$b=$legacyPick($faqProjected,'FAQPage','answer',934);
+dgcheck(($a['effect']??null)==='item_omitted'&&($b['effect']??null)==='item_omitted'&&count($legacyFind($faqGraph,'FAQPage')['mainEntity']??[])===1,'001E resource FAQ duplicate identifies actual resource');
+$projector=new SchemaStudioManagerDiagnostics($legacyModx,$legacyHelper,$legacyOrigin,$legacyConfig);
+$a=$projector->diagnostic(['block'=>'RelatedServices','level'=>'warning','message'=>'PRIVATE-LEGACY-VALUE','context'=>['resource_id'=>935,'property'=>'description','effect'=>'property_omitted']]);
+dgcheck(!isset($a['item'],$a['effect'],$a['context']['effect'])&&strpos(json_encode($a),'PRIVATE-LEGACY-VALUE')===false,'001E denied member has no effect or identity');
+$a=$projector->diagnostic(['block'=>'RelatedServices','level'=>'info','message'=>'test','context'=>['resource_id'=>932,'property'=>'description','effect'=>'invented']]);
+dgcheck(!isset($a['effect'],$a['context']['effect']),'001E unknown diagnostic effect not exposed');
+// Actual extended candidate processor must use the diagnostic-only collection mode.
+$legacyEnvelope=$diagCfg;$legacyEnvelope['blocks']=$legacyConfig['blocks'];$legacyEnvelope['instances']=[];$legacyEnvelope['mainEntity']='none';$legacyEnvelope['extension']=SchemaStudioExtensionConfig::emptyConfig();
+$legacyVm=new VersionedProcessorModx();$legacyVm->versionDb=new VersionedDb();$legacyVm->resources=$legacyModx->resources;$legacyVm->resource=$legacyOrigin;$legacyVm->settings=$pv->settings;$legacyVm->user=versionUser(true,true);
+$_SERVER['REQUEST_METHOD']='POST';$legacyReceipt=pv($legacyVm,['scope'=>'template','template_id'=>'7','resource_id'=>'931'],$legacyEnvelope);
+$a=$legacyPick($legacyReceipt['object']['diagnostics']??[],'FAQPage','question',931,2);
+dgcheck($legacyReceipt['success']&&($a['effect']??null)==='item_omitted','001E actual candidate processor includes duplicate FAQ diagnosis');
+
+// A combined JSON budget rejection invalidates the apparent legacy inclusion counts.
+$legacyLarge=$legacyEnvelope;$legacyLarge['blocks']=['RelatedServices'=>$legacyConfig['blocks']['RelatedServices']];
+$legacyLarge['blocks']['RelatedServices']['properties']=['name'=>$legacyMap('field','pagetitle'),'description'=>$legacyMap('field','description'),'image'=>$legacyMap('tv','diagNoImage')];
+$largeVm=new VersionedProcessorModx();$largeVm->versionDb=new VersionedDb();$largeVm->resources=[$legacyOrigin];$largeVm->resource=$legacyOrigin;$largeVm->settings=$pv->settings;$largeVm->user=versionUser(true,true);
+$largeIds=[];$largeCount=(int)ceil(SchemaStudioExtendedGraph::MAX_JSON_BYTES/60000)+2;
+dgcheck($largeCount<=SchemaStudioResourceHelper::MAX_CANDIDATES,'001E synthetic combined budget fixture within source bound');
+for($j=0;$j<$largeCount;$j++) {$id=1000+$j;$largeIds[]=$id;$largeVm->resources[]=new modResource(['id'=>$id,'pagetitle'=>'Large '.$id,'description'=>str_repeat('x',60000)]);}
+$legacyLarge['blocks']['RelatedServices']['list']['value']=implode(',',$largeIds);
+$largeHelper=new SchemaStudioResourceHelper($largeVm,false);
+$largeCandidate=SchemaStudioExtendedGraph::buildCandidate($largeVm,$largeHelper,$legacyOrigin,$legacyLarge,$now,$zone);
+$largeFindings=array_values(array_filter($largeCandidate['diagnostics'],function($d){return ($d['block']??null)==='RelatedServices';}));
+$largeFinal=array_values(array_filter($largeFindings,function($d){return isset($d['context']['status']);}));
+$largeEffects=array_values(array_filter($largeFindings,function($d){return isset($d['context']['effect']);}));
+dgcheck(!$largeCandidate['jsonBudgetOk']&&$largeCandidate['graph']===[]&&count($largeFinal)===1&&($largeFinal[0]['context']['status']??null)==='skipped'&&($largeFinal[0]['context']['count']??null)===0,'001E combined budget rejection resets legacy final count');
+dgcheck(count($largeEffects)===$largeCount&&count(array_filter($largeEffects,function($d){return ($d['context']['effect']??null)==='item_omitted';}))===$largeCount,'001E combined budget rejection cannot claim property-only omission');
