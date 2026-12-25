@@ -144,11 +144,62 @@ class SchemaStudioTemplateConfig {
         $raw=$row['config_json']; $config=is_string($raw)&&strlen($raw)<=262144?json_decode($raw,true,32):null; if (!is_array($config))throw new RuntimeException('Повреждённая конфигурация.');
         $config['enabled']=(bool)$row['enabled']&&(!isset($config['enabled'])||$config['enabled']);return $config;
     }
+    // Legacy writes may replace legacy rows only. Read raw bytes, not the enabled-masked load().
+    private static function writeTable($m,$kind) {
+        $prefix=$m->getOption('table_prefix');
+        if (!is_string($prefix)||!preg_match('/^[A-Za-z0-9_]*$/D',$prefix)||strlen($prefix)>30
+            ||!in_array($kind,['template','resource'],true)) throw new InvalidArgumentException('Invalid storage scope');
+        return '`'.$prefix.'schemastudio_'.$kind.'_configs`';
+    }
+    private static function writeStatement($m,$sql,array $args) {
+        $s=$m->prepare($sql);
+        if (!$s||!$s->execute($args)) throw new RuntimeException('Configuration storage operation failed');
+        return $s;
+    }
+    private static function writeSnapshot($m,$table,$key,$id) {
+        $row=self::writeStatement($m,'SELECT enabled, config_json FROM '.$table.' WHERE '.$key.'=? LIMIT 1',[$id])->fetch(PDO::FETCH_ASSOC);
+        if ($row===false) return null;
+        if (!is_array($row)||!isset($row['enabled'],$row['config_json'])||!is_string($row['config_json'])
+            ||strlen($row['config_json'])>262144||!in_array($row['enabled'],[0,1,'0','1'],true))
+            throw new InvalidArgumentException('SS028: stored configuration is protected');
+        return ['enabled'=>(int)$row['enabled'],'config_json'=>$row['config_json']];
+    }
+    private static function requireLegacyWrite(array $row) {
+        $c=json_decode($row['config_json'],true,32);
+        if (json_last_error()!==JSON_ERROR_NONE||!is_array($c)||!isset($c['blocks'])||!is_array($c['blocks'])
+            ||(array_key_exists('version',$c)&&!in_array($c['version'],['1.0','2.0'],true))
+            ||array_key_exists('instances',$c)||array_key_exists('extension',$c)
+            ||(($c['version']??null)==='2.0'&&array_diff(array_keys($c),['version','enabled','blocks','mainEntity'])))
+            throw new InvalidArgumentException('SS028: stored configuration is protected');
+    }
     public static function save($modx,$kind,$id,$config) {
-        if (!in_array($kind,array('template','resource'),true)) throw new InvalidArgumentException('Unknown scope');
-        $config=self::validate($config,true);$table=$modx->getOption('table_prefix').'schemastudio_'.$kind.'_configs';
-        $json=json_encode($config,JSON_UNESCAPED_UNICODE);if ($json===false||strlen($json)>262144)throw new RuntimeException('Ошибка JSON или превышен лимит 256 КиБ.');
-        $sql='INSERT INTO '.$table.' ('.$kind.'_id,enabled,config_json,createdon,editedon) VALUES ('.(int)$id.','.($config['enabled']?1:0).','.$modx->quote($json).',NOW(),NOW()) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),config_json=VALUES(config_json),editedon=NOW()';
-        if (!$modx->query($sql))throw new RuntimeException('Не удалось сохранить конфигурацию.');return $config;
+        $table=self::writeTable($modx,$kind);$key=$kind.'_id';$id=(int)$id;
+        if ($id<0||($kind==='resource'&&$id===0)) throw new InvalidArgumentException('Invalid storage ID');
+        $config=self::validate($config,true);
+        $json=json_encode($config,JSON_UNESCAPED_UNICODE);
+        if ($json===false||strlen($json)>262144) throw new RuntimeException('Invalid configuration JSON size');
+        $enabled=(int)$config['enabled'];
+        $old=self::writeSnapshot($modx,$table,$key,$id);
+        if ($old===null) {
+            // A concurrent insert must fail, never replace the other writer's row.
+            self::writeStatement($modx,'INSERT INTO '.$table.' ('.$key.',enabled,config_json,createdon,editedon) VALUES (?,?,?,NOW(),NOW())',[$id,$enabled,$json]);
+        } else {
+            self::requireLegacyWrite($old);
+            if ($old['enabled']===$enabled&&$old['config_json']===$json) return $config;
+            $s=self::writeStatement($modx,'UPDATE '.$table.' SET enabled=?,config_json=?,editedon=NOW() WHERE '.$key.'=? AND enabled=? AND BINARY config_json=BINARY ?',[$enabled,$json,$id,$old['enabled'],$old['config_json']]);
+            if ($s->rowCount()!==1) throw new RuntimeException('SS028: configuration changed concurrently');
+        }
+        $stored=self::writeSnapshot($modx,$table,$key,$id);
+        if ($stored!==['enabled'=>$enabled,'config_json'=>$json]) throw new RuntimeException('Configuration readback mismatch');
+        return $config;
+    }
+    public static function resetLegacy($modx,$id) {
+        $id=(int)$id;
+        if ($id<=0) throw new InvalidArgumentException('Invalid resource ID');
+        $table=self::writeTable($modx,'resource');$old=self::writeSnapshot($modx,$table,'resource_id',$id);
+        if ($old===null) return;
+        self::requireLegacyWrite($old);
+        $s=self::writeStatement($modx,'DELETE FROM '.$table.' WHERE resource_id=? AND enabled=? AND BINARY config_json=BINARY ?',[$id,$old['enabled'],$old['config_json']]);
+        if ($s->rowCount()!==1) throw new RuntimeException('SS028: configuration changed concurrently');
     }
 }

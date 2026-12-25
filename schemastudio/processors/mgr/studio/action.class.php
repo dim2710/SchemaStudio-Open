@@ -59,7 +59,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
                 return $this->success('',array('config'=>$cfg,'legacy'=>$cfg!==null&&(!isset($cfg['version'])||$cfg['version']!=='2.0')));
             }
             if ($op==='reset') {
-                if (!$resource)return $this->failure('Выберите ресурс.');$table=$this->modx->getOption('table_prefix').'schemastudio_resource_configs';if (!$this->modx->query('DELETE FROM '.$table.' WHERE resource_id='.$rid))return $this->failure('Не удалось удалить переопределение.');return $this->success();
+                if (!$resource)return $this->failure('Выберите ресурс.');SchemaStudioTemplateConfig::resetLegacy($this->modx,$rid);return $this->success();
             }
             if (in_array($op,array('export','import'),true)) {
                 $scope=$this->getProperty('scope','template');
