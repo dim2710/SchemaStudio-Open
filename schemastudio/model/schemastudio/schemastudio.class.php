@@ -107,6 +107,11 @@ class SchemaStudio {
             if ($configOverride === null && $config === array()) {
                 $config = SchemaStudioTemplateConfig::load($this->modx, 'template', (int)$resource->get('template'));
             }
+            if (is_array($config) && array_key_exists('version',$config)
+                && !in_array($config['version'],['1.0','2.0'],true)) {
+                $this->diagnostics->error('General','Unsupported configuration version.');
+                return ['graph'=>[],'diagnostics'=>$this->diagnostics->toArray()];
+            }
             if (isset($config['version']) && $config['version'] === '2.0') {
                 $builder = new SchemaStudioTemplateGraph($this->modx,$helper,$this->diagnostics,$preview);
                 $result = $builder->build($resource,$config);
