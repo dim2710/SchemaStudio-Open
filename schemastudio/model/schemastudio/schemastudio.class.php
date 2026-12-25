@@ -12,6 +12,7 @@ if (PHP_SAPI !== 'cli' && (
 
 
 require_once dirname(__DIR__,2).'/compatibility.php';
+require_once __DIR__.'/jsonserializer.class.php';
 SchemaStudioModxCompat::bind('SchemaStudioModxBase','modX','MODX\Revolution\modX');
 SchemaStudioModxCompat::bind('SchemaStudioResourceBase','modResource','MODX\Revolution\modResource');
 /**
@@ -64,17 +65,8 @@ class SchemaStudio {
             return '';
         }
 
-        $json = json_encode(array(
-            '@context' => 'https://schema.org',
-            '@graph' => $result['graph'],
-        ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
-        if ($json === false || strlen($json)>2097152) return '';
-        // JSON string values must not introduce executable MODX template tags when
-        // a snippet result is parsed again. Escape brackets only inside JSON strings.
-        $json = preg_replace_callback('~"(?:[^"\\\\]|\\\\.)*"~s', static function ($match) {
-            return str_replace(array('[', ']'), array('\\u005B', '\\u005D'), $match[0]);
-        }, $json);
-        if ($json === null || strlen($json)>2097152) return '';
+        $json = SchemaStudioJsonSerializer::encode($result['graph']);
+        if ($json === null) return '';
 
         $outputMode = isset($this->properties['output']) ? $this->properties['output'] : 'script';
         if ($outputMode === 'json') {

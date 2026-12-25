@@ -4,6 +4,7 @@ if (PHP_SAPI !== 'cli' && (!defined('MODX_CORE_PATH') ||
     http_response_code(403); exit;
 }
 require_once __DIR__.'/configenvelope.class.php';
+require_once dirname(__DIR__).'/jsonserializer.class.php';
 require_once __DIR__.'/globalenvelope.class.php';
 require_once __DIR__.'/templategraph.class.php';
 require_once __DIR__.'/itemlistgraph.class.php';
@@ -12,7 +13,7 @@ require_once dirname(__DIR__).'/helpers/servicepricesource.class.php';
 /** Internal candidate composition only. Never call from the public renderer until
  * visibility, storage, cache and native MODX integration gates are satisfied. */
 final class SchemaStudioExtendedGraph {
-    const MAX_JSON_BYTES=2097152;
+    const MAX_JSON_BYTES=SchemaStudioJsonSerializer::MAX_JSON_BYTES;
     const MAX_ISSUES=500;
 
     private static function addIssues(array &$out,$stage,array $issues) {
@@ -26,49 +27,7 @@ final class SchemaStudioExtendedGraph {
         return $out;
     }
     private static function jsonFits(array $graph) {
-        $json=json_encode(
-            ['@context'=>'https://schema.org','@graph'=>$graph],
-            JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|
-            JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE
-        );
-
-        if ($json===false || strlen($json)>self::MAX_JSON_BYTES)
-            return false;
-
-        $length=strlen($json);
-        $bytes=$length;
-        $offset=0;
-
-        while (($quote=strpos($json,'"',$offset))!==false) {
-            $offset=$quote+1;
-
-            while ($offset<$length) {
-                $span=strcspn($json,'"\\',$offset);
-
-                if ($span>0) {
-                    $bytes+=5*(
-                        substr_count($json,'[',$offset,$span)+
-                        substr_count($json,']',$offset,$span)
-                    );
-
-                    if ($bytes>self::MAX_JSON_BYTES)
-                        return false;
-                }
-
-                $offset+=$span;
-
-                if ($offset >= $length) return false;
-
-                if ($json[$offset]==='"') {
-                    ++$offset;
-                    break;
-                }
-
-                $offset+=2;
-            }
-        }
-
-        return true;
+        return SchemaStudioJsonSerializer::encode($graph)!==null;
     }
 
     private static function find(array $graph,$id,array $types) {
