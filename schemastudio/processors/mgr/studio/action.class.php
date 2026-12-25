@@ -33,11 +33,14 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if ($op==='settings_save')return $this->_saveSettings();
             if ($op==='environment') return $this->success('',SchemaStudioRuntime::environment($this->modx));
             if ($op==='init') {
+                require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/propertyregistry.class.php');
+                require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/instanceconfig.class.php');
+                $itemlist=['version'=>1,'types'=>SchemaStudioPropertyRegistry::manifest(),'galleryFields'=>SchemaStudioInstanceConfig::galleryFields(),'maxInstances'=>SchemaStudioInstanceConfig::MAX_INSTANCES];
                 $templates=array(array('id'=>0,'name'=>'Без шаблона'));
                 $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplate'));$q->sortby('templatename','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplate'),$q) as $t)$templates[]=array('id'=>(int)$t->get('id'),'name'=>$t->get('templatename'));
                 $allTvs=array();$tvq=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplateVar'));$tvq->sortby('name','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVar'),$tvq) as $tv)$allTvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));
                 $initial=$rid?$this->modx->getObject(SchemaStudioModxCompat::model('modResource'),array('id'=>$rid,'deleted'=>0)):null;
-                return $this->success('',array('templates'=>$templates,'manifest'=>SchemaStudioTemplateConfig::manifest((string)$this->modx->getOption('schemastudio.default_currency',null,'RUB')),'fields'=>SchemaStudioTemplateConfig::fields(),'field_labels'=>SchemaStudioTemplateConfig::fieldLabels(),'all_tvs'=>$allTvs,'contexts'=>array_values(array_filter(array_map(function($c) {return $c->get('key');},$this->modx->getCollection(SchemaStudioModxCompat::model('modContext'))),function($k) {return $k!=='mgr';})),'initial_template'=>$initial?(int)$initial->get('template'):null));
+                return $this->success('',array('templates'=>$templates,'itemlist'=>$itemlist,'manifest'=>SchemaStudioTemplateConfig::manifest((string)$this->modx->getOption('schemastudio.default_currency',null,'RUB')),'fields'=>SchemaStudioTemplateConfig::fields(),'field_labels'=>SchemaStudioTemplateConfig::fieldLabels(),'all_tvs'=>$allTvs,'contexts'=>array_values(array_filter(array_map(function($c) {return $c->get('key');},$this->modx->getCollection(SchemaStudioModxCompat::model('modContext'))),function($k) {return $k!=='mgr';})),'initial_template'=>$initial?(int)$initial->get('template'):null));
             }
             if ($tid<0||($tid>0&&!$this->modx->getObject(SchemaStudioModxCompat::model('modTemplate'),$tid)))return $this->failure('Шаблон не найден.');
             $resource=$rid?$this->modx->getObject(SchemaStudioModxCompat::model('modResource'),array('id'=>$rid,'template'=>$tid,'deleted'=>0)):null;
