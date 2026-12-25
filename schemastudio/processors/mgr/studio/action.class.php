@@ -88,7 +88,11 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
                 return $this->success('Сохранено',array('config'=>SchemaStudioTemplateConfig::save($this->modx,$scope,$scope==='resource'?$rid:$tid,$config)));
             }
             if (!$resource)return $this->failure('Выберите тестовый ресурс.');
-            $result=$studio->buildGraph($rid,$config);return $this->success('',array('graph'=>array('@context'=>'https://schema.org','@graph'=>$result['graph']),'values'=>isset($result['values'])?$result['values']:array(),'diagnostics'=>$result['diagnostics'],'resource'=>array('id'=>$rid,'name'=>$resource->get('pagetitle'),'url'=>$this->modx->makeUrl($rid,$resource->get('context_key'),'','full'))));
+            $result=$studio->buildGraph($rid,$config);
+            require_once SchemaStudioModxCompat::coreFile(SchemaStudioModxCompat::corePath($this->modx),'model/schemastudio/helpers/managerdiagnostics.class.php');
+            $projection=new SchemaStudioManagerDiagnostics($this->modx,new SchemaStudioResourceHelper($this->modx,false),$resource,$config,true);
+            $diagnostics=array_map([$projection,'diagnostic'],array_slice($result['diagnostics'],0,500));
+            return $this->success('',array('graph'=>array('@context'=>'https://schema.org','@graph'=>$result['graph']),'values'=>isset($result['values'])?$result['values']:array(),'diagnostics'=>$diagnostics,'diagnosticsTruncated'=>count($result['diagnostics'])>500,'resource'=>array('id'=>$rid,'name'=>$resource->get('pagetitle'),'url'=>$this->modx->makeUrl($rid,$resource->get('context_key'),'','full'))));
         } catch (InvalidArgumentException $e) {return $this->failure($e->getMessage());} catch (Throwable $e) {$this->modx->log(1,'[SchemaStudio] '.$e->getMessage());return $this->failure('Ошибка чтения или сохранения данных. Проверьте журнал MODX.');}
     }
     // Metadata and configuration use one revision-aware configuration snapshot.
@@ -189,6 +193,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
     private function _candidatePreview($path,array $target,array $draft) {
         $m=$this->modx;$scope=$target['scope'];$key=$target['key'];
         require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/extendedgraph.class.php');
+        require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/helpers/managerdiagnostics.class.php');
         $helper=new SchemaStudioResourceHelper($m,false);
         if ($scope==='global') {
             $rid=$this->_versionedId('global_resource_id');
@@ -221,23 +226,10 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         // Use the server's configured timezone; native cache/timezone parity is a later gate.
         $zone=new DateTimeZone(date_default_timezone_get());$now=new DateTimeImmutable('now',$zone);
         $result=SchemaStudioExtendedGraph::buildCandidate($m,$helper,$origin,$page,$now,$zone,$profile,[],null);
-        $diagnostics=array_slice($result['diagnostics'],0,500);
-        // Keep only structured diagnostic keys, never source values or excluded identities.
-        $issues=[];
-        foreach ($result['issues'] as $issue) {
-            $safe=[];
-            foreach (['stage','reason','instance','property'] as $field) {
-                $value=$issue[$field]??null;
-                if (is_string($value)&&strlen($value)<=128&&preg_match('/^[A-Za-z0-9_.:-]+$/D',$value)) $safe[$field]=$value;
-            }
-            // Resource IDs here are assigned only by ItemList's publicly eligible resource branch.
-            if (($safe['stage']??null)==='ItemList'&&isset($issue['resource_id'])&&is_int($issue['resource_id'])&&$issue['resource_id']>0)
-                $safe['resource_id']=$issue['resource_id'];
-            if (isset($issue['row'])&&is_int($issue['row'])&&$issue['row']>0) $safe['row']=$issue['row'];
-            if (!isset($safe['reason'])) $safe['reason']='candidate_issue';
-            $issues[]=$safe;
-        }
-        // The modal may display these reasons before full per-item diagnostics UI is integrated.
+        $projection=new SchemaStudioManagerDiagnostics($m,$helper,$origin,$page);
+        $diagnostics=array_map([$projection,'diagnostic'],array_slice($result['diagnostics'],0,500));
+        $issues=array_map([$projection,'issue'],array_slice($result['issues'],0,500));
+        // Candidate preview only: native HTTP/cache parity has not been established.
         $warnings=['Расширенный предпросмотр: данные не сохранены; совпадение с опубликованной страницей ещё не подтверждено.'];
         if ($result['issuesTruncated']||count($result['diagnostics'])>500) $warnings[]='Часть диагностических сообщений сокращена.';
         if (!$result['jsonBudgetOk']) $warnings[]='Превышен допустимый размер JSON-LD.';

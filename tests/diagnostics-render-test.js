@@ -1,0 +1,28 @@
+'use strict';
+const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert/strict');
+const file=process.argv[2]||path.join(__dirname,'../assets/components/schemastudio/mgr/js/studio.js');
+const src=fs.readFileSync(file,'utf8'),start=src.indexOf(' function diagnosticSource('),end=src.indexOf('  // Extended Service price editor.',start);
+assert(start>=0&&end>start,'diagnostic functions found in real source');
+function el(tag,cls,text){return {tag,cls,text:text===undefined?'':String(text),children:[]};}
+function append(parent,...children){parent.children.push(...children);return parent;}
+const ctx=vm.createContext({el,append,S:{manifest:{RelatedServices:{label:'Связанные услуги'}}},instanceById:id=>id==='list'?{name:'Товары',properties:{name:{source:'manual',value:'SECRET-MANUAL'}}}:null});
+vm.runInContext(src.slice(start,end),ctx);
+let count=0;function ck(ok,msg){assert(ok,msg);count++;console.log('PASS '+msg);}
+const flatten=n=>[n,...n.children.flatMap(flatten)];const texts=n=>flatten(n).map(x=>x.text).join('\n');
+const body=el('div'),levels={error:'Ошибка',warning:'Предупреждение',info:'Информация',success:'Успешно'};
+const item={id:22,name:'<img onerror=alert(1)>',edit_resource_id:22};
+const a={level:'error',block:'RelatedServices',message:'Нет названия',item,source_type:'tv',source_key:'title'};
+const b={level:'warning',block:'RelatedServices',message:'Нет цены',item,source_type:'manual',source_key:'SECRET-MANUAL'};
+ctx.renderDiagnosticMessages([a,b,{level:'info',block:'RelatedServices',message:'Итого'}],body,'all',levels);
+let nodes=flatten(body);ck(nodes.filter(n=>n.tag==='h3'&&n.text.includes('ресурс #22')).length===1,'same resource grouped across severity');
+ck(nodes.filter(n=>n.tag==='a').length===1&&nodes.find(n=>n.tag==='a').href==='?a=resource/update&id=22','only relative authorized resource link');
+ck(texts(body).includes('TV title')&&texts(body).includes('Ручное значение')&&!texts(body).includes('SECRET-MANUAL'),'configured source without manual value');
+ck(nodes.some(n=>n.text.includes('<img onerror'))&&nodes.every(n=>n.tag!=='img'),'name remains text, not markup');
+let filtered=el('div');ctx.renderDiagnosticMessages([a,b],filtered,'warning',levels);ck(texts(filtered).includes('Нет цены')&&!texts(filtered).includes('Нет названия'),'severity filter retained');
+let invalid=el('div');ctx.diagnosticHeading(invalid,'row',{id:33,edit_resource_id:34},2);ck(!flatten(invalid).some(n=>n.tag==='a')&&texts(invalid).includes('строка 2'),'mismatched edit target rejected');
+let readonly=el('div');ctx.diagnosticHeading(readonly,'row',{id:33},2);ck(!flatten(readonly).some(n=>n.tag==='a'),'readonly resource has no link');
+let ext=el('div');ctx.itemPreviewDetails({previewOnly:true,issues:[{stage:'ItemList',instance:'list',item:{id:21,name:'Родитель',edit_resource_id:21},row:2,property:'name',reason:'required_missing',source_type:'row',source_key:'label',source_tv:'team'},{stage:'ItemList',instance:'list',item:{id:21},row:2,property:'other',reason:'invalid_value'}],issuesTruncated:true},ext,true);
+ck(flatten(ext).filter(n=>n.tag==='h3'&&n.text.includes('строка 2')).length===1&&texts(ext).includes('ресурс #21'),'MIGX issues grouped by actual parent and row');
+ck(texts(ext).includes('Ключ JSON label · TV team')&&texts(ext).includes('Часть замечаний сокращена.'),'MIGX source and truncation visible');
+let legacy=el('div');ctx.itemPreviewDetails({previewOnly:true,issues:[{stage:'ItemList',instance:'list',row:2,property:'name',reason:'required_missing'}]},legacy,true);ck(texts(legacy).includes('строка 2')&&!texts(legacy).includes('SECRET-MANUAL'),'old response remains readable without leaking manual value');
+console.log('DIAGNOSTICS RENDER '+count+'/'+count+' PASS (DOM double; not native browser)');
