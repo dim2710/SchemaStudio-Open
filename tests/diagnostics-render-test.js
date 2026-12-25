@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert/strict');
 const file=process.argv[2]||path.join(__dirname,'../assets/components/schemastudio/mgr/js/studio.js');
-const src=fs.readFileSync(file,'utf8'),start=src.indexOf(' function diagnosticSource('),end=src.indexOf('  // Extended Service price editor.',start);
+const src=fs.readFileSync(file,'utf8'),start=src.indexOf(' function diagnosticText('),end=src.indexOf('  // Extended Service price editor.',start);
 assert(start>=0&&end>start,'diagnostic functions found in real source');
 function el(tag,cls,text){return {tag,cls,text:text===undefined?'':String(text),children:[]};}
 function append(parent,...children){parent.children.push(...children);return parent;}
@@ -51,5 +51,30 @@ let legacyWarning=el('div');ctx.renderDiagnosticMessages(legacyMessages,legacyWa
 let late=el('div');ctx.itemPreviewDetails({previewOnly:true,issues:[{stage:'ItemList',instance:'list',item:{id:22},reason:'entity_identity_conflict',effect:'item_omitted'},{stage:'ItemList',instance:'list',item:{id:21},row:4,reason:'legacy_identity_conflict',effect:'item_omitted',source_type:'migx',source_key:'rows'},{stage:'ItemList',instance:'list',item:{id:21},gallery_item_id:7,reason:'merged_entity_size',effect:'item_omitted'},{stage:'ItemList',instance:'list',item:{id:23},reason:'entity_size',effect:'item_omitted'}]},late,true);
 ck(texts(late).includes('несовместимые определения')&&texts(late).includes('уже существующей сущностью')&&texts(late).includes('Совместные свойства')&&texts(late).includes('размер элемента')&&!texts(late).includes('Причина: entity_'),'001F specific late conflict and size explanations');
 ck(texts(late).includes('строка 4')&&texts(late).includes('Gallery #7')&&texts(late).includes('ресурс #22')&&texts(late).includes('Элемент исключён'),'001F late findings retain separate resource, MIGX and Gallery identity');
+
+// Use actual shipped topic files; the bootstrap accepts only the finite dictionary.
+function diagTopic(language){const php=fs.readFileSync(path.join(__dirname,'../schemastudio/lexicon',language,'diagnostics.inc.php'),'utf8'),out=Object.create(null);for(const m of php.matchAll(/^\$_lang\['schemastudio\.diagnostic\.([a-z0-9_]+)'\] = '((?:\\.|[^'\\])*)';$/gm)){assert(!Object.prototype.hasOwnProperty.call(out,m[1]));out[m[1]]=m[2].replace(/\\(['\\])/g,'$1');}return out;}
+const langRU=diagTopic('ru'),langEN=diagTopic('en'),usedKeys=[...new Set([...src.matchAll(/diagnosticText\('([a-z0-9_]+)',/g)].map(m=>m[1]))].sort();
+ck(usedKeys.length>100&&JSON.stringify(usedKeys)===JSON.stringify(Object.keys(langRU).sort())&&JSON.stringify(usedKeys)===JSON.stringify(Object.keys(langEN).sort()),'I18N-A every preview key exists in both topics');
+ctx.app={diagnosticLexicon:langEN};
+let translated=el('div');const sourceResult={previewOnly:true,issues:[{stage:'ItemList',instance:'list',item:{id:21,name:'Название клиента',edit_resource_id:21},row:3,property:'name',reason:'entity_identity_conflict',effect:'item_omitted',source_type:'row',source_key:'title',source_tv:'team'}]};const beforeTranslation=JSON.stringify(sourceResult);
+ctx.itemPreviewDetails(sourceResult,translated,true);
+ck(texts(translated).includes('Item excluded')&&texts(translated).includes('incompatible definitions')&&texts(translated).includes('resource #21')&&texts(translated).includes('row 3')&&texts(translated).includes('JSON key title')&&texts(translated).includes('Название клиента')&&texts(translated).includes('Open resource'),'I18N-A English diagnostics with original member data');
+ck(JSON.stringify(sourceResult)===beforeTranslation&&flatten(translated).filter(n=>n.tag==='a').every(n=>n.href==='?a=resource/update&id=21'),'I18N-A translation preserves payload and authorized link');
+let statsEN=el('div');ctx.itemPreviewDetails({previewOnly:true,listStats:{list:{found:3,accepted:2,generated:1,excluded:2,truncated:true}}},statsEN,false);ck(texts(statsEN).includes('Found: 3 · Available: 2 · In graph: 1 · Excluded: 2 · Limited'),'I18N-A English counters retain numeric values');
+ctx.app={diagnosticLexicon:langRU};let russian=el('div');ctx.itemPreviewDetails(sourceResult,russian,true);ck(texts(russian).includes('Элемент исключён')&&texts(russian).includes('строка 3'),'I18N-A Russian dictionary retains existing UI');
+ctx.app={diagnosticLexicon:{preview_title:'',reason_prefix:123}};ck(ctx.diagnosticText('preview_title','Предпросмотр JSON-LD')==='Предпросмотр JSON-LD'&&ctx.diagnosticText('reason_prefix','Причина: ')==='Причина: ','I18N-A missing and malformed lexicon entries use safe fallback');
+// Exercise the real preview function separately with a DOM double, including its tab callback.
+const previewFunction=src.match(/^ function showPreview\([^\r\n]*$/m);assert(previewFunction);
+vm.runInContext(previewFunction[0],ctx);
+const previewEl=(tag,cls,text)=>Object.assign(el(tag,cls,text),{setAttribute(k,v){this[k]=v;},showModal(){this.open=true;},close(){this.open=false;},remove(){}});
+ctx.el=previewEl;ctx.button=(text,fn)=>Object.assign(previewEl('button','',text),{onclick:fn});
+ctx.labeled=(label,node)=>append(previewEl('label','',label),node);
+ctx.select=(opts,value,fn)=>append(previewEl('select'),...opts.map(o=>previewEl('option','',o.label)));
+ctx.root=previewEl('div');ctx.S.resource=21;ctx.S.resources=[];ctx.S.config={enabled:true,blocks:{}};ctx.S.dirty=false;ctx.pageTypes=[];
+ctx.app={diagnosticLexicon:langEN};const graphInput={graph:{'@context':'https://schema.org','@graph':[{'@type':'Service','@id':'https://example.test/21/#service',name:'Исходное имя'}]},resource:{id:21,name:'Имя ресурса',url:'https://example.test/21/'}};const graphBefore=JSON.stringify(graphInput);
+ctx.showPreview(graphInput,false);let shell=ctx.root.children[0];ck(shell['aria-label']==='JSON-LD preview'&&shell.open&&texts(shell).includes('Graph structure')&&texts(shell).includes('Copy JSON-LD')&&texts(shell).includes('Исходное имя'),'I18N-A English preview chrome with untranslated graph content');
+flatten(shell).find(n=>n.tag==='button'&&n.text==='Diagnostics').onclick();ck(texts(shell).includes('Problems only')&&texts(shell).includes('Severity')&&texts(shell).includes('No messages at the selected severity.'),'I18N-A English diagnostic tab and severity options');
+ck(JSON.stringify(graphInput)===graphBefore,'I18N-A preview language leaves JSON-LD unchanged');
 
 console.log('DIAGNOSTICS RENDER '+count+'/'+count+' PASS (DOM double; not native browser)');
