@@ -42,11 +42,16 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             $resource=$rid?$this->modx->getObject(SchemaStudioModxCompat::model('modResource'),array('id'=>$rid,'template'=>$tid,'deleted'=>0)):null;
             if ($rid&&!$resource)return $this->failure('Ресурс не относится к выбранному шаблону.');
             if ($op==='load') {
+                if ($this->_editorRevisionRequested()) $this->_versionedId('template_id',true);
                 $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modResource'),array('template'=>$tid,'deleted'=>0));$q->sortby('id','ASC');$q->limit(200);
                 $resources=array();foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)$resources[]=array('id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle'),'context'=>$r->get('context_key'));
                 if ($resource&&!in_array($rid,array_column($resources,'id'),true))$resources[]=array('id'=>$rid,'name'=>$resource->get('pagetitle'),'context'=>$resource->get('context_key'));
                 $tvs=array();foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVarTemplate'),array('templateid'=>$tid)) as $link) {$tv=$this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVar'),(int)$link->get('tmplvarid'));if ($tv)$tvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));}
-                return $this->success('',array('config'=>SchemaStudioTemplateConfig::load($this->modx,'template',$tid)?:SchemaStudioTemplateConfig::emptyConfig(),'resources'=>$resources,'count'=>$this->modx->getCount(SchemaStudioModxCompat::model('modResource'),array('template'=>$tid,'deleted'=>0)),'tvs'=>$tvs));
+                if ($this->_editorRevisionRequested()) {
+                    $state=$this->_editorRevisionState('template',$this->_versionedId('template_id',true));
+                    if ($state['config']===null) $state['config']=SchemaStudioTemplateConfig::emptyConfig();
+                } else $state=['config'=>SchemaStudioTemplateConfig::load($this->modx,'template',$tid)?:SchemaStudioTemplateConfig::emptyConfig()];
+                return $this->success('', $state+['resources'=>$resources,'count'=>$this->modx->getCount(SchemaStudioModxCompat::model('modResource'),array('template'=>$tid,'deleted'=>0)),'tvs'=>$tvs]);
             }
             if ($op==='search_resources') {
                 $term=trim((string)$this->getProperty('query',''));if (strlen($term)>200)return $this->failure('Слишком длинный запрос.');
@@ -82,6 +87,18 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             $result=$studio->buildGraph($rid,$config);return $this->success('',array('graph'=>array('@context'=>'https://schema.org','@graph'=>$result['graph']),'values'=>isset($result['values'])?$result['values']:array(),'diagnostics'=>$result['diagnostics'],'resource'=>array('id'=>$rid,'name'=>$resource->get('pagetitle'),'url'=>$this->modx->makeUrl($rid,$resource->get('context_key'),'','full'))));
         } catch (InvalidArgumentException $e) {return $this->failure($e->getMessage());} catch (Throwable $e) {$this->modx->log(1,'[SchemaStudio] '.$e->getMessage());return $this->failure('Ошибка чтения или сохранения данных. Проверьте журнал MODX.');}
     }
+    // Metadata and configuration use one revision-aware configuration snapshot.
+    // Legacy callers retain the existing response shape.
+    private function _editorRevisionRequested() {
+        return in_array($this->getProperty('revision_api',null),[1,'1'],true);
+    }
+    private function _editorRevisionState($scope,$key) {
+        $m=$this->modx;
+        $path=SchemaStudioModxCompat::corePath($m);
+        require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/versionedstorage.class.php');
+        return SchemaStudioVersionedStorage::read($m,$scope,$key)+['scope'=>$scope,'key'=>$key];
+    }
+
     private function _versionedId($name,$allowZero=false) {
         $raw=$this->getProperty($name,null);
         if ((!is_int($raw)&&!is_string($raw))||!preg_match('/^(0|[1-9][0-9]{0,9})$/D',(string)$raw)
@@ -143,7 +160,10 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if ($op!=='versioned_save') throw new InvalidArgumentException('SS028: unknown operation');
             if ($c['version']!==($global?'1.0':'2.0'))
                 return $this->failure('SS028: расширенный формат пока не активирован.');
-            $saved=SchemaStudioVersionedStorage::save($m,$scope,$key,$c,$this->getProperty('revision',null));
+            $replace=$this->getProperty('replace_legacy',null);
+            if ($replace!==null&&(!in_array($replace,[1,'1'],true)||$scope!=='resource'))
+                throw new InvalidArgumentException('SS028: invalid explicit replacement');
+            $saved=SchemaStudioVersionedStorage::save($m,$scope,$key,$c,$this->getProperty('revision',null),$replace!==null);
             $warnings=[];
             if ($global) {
                 $warnings=$this->_globalCollisionWarnings($key,$saved['config']);
@@ -217,7 +237,8 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             $q=$m->newQuery(SchemaStudioModxCompat::model('modResource'),['context_key'=>$key,'deleted'=>0,'published'=>1]);$q->sortby('id','ASC');$q->limit(200);
             $helper=new SchemaStudioResourceHelper($m);$resources=[];foreach ($m->getCollection(SchemaStudioModxCompat::model('modResource'),$q) as $r)if ($helper->isPublic($r,$key))$resources[]=['id'=>(int)$r->get('id'),'name'=>$r->get('pagetitle')];
             $settings=[];foreach (['site_url','site_name','cultureKey'] as $name)$settings[$name]=SchemaStudioGlobalConfig::setting($m,$key,$name);
-            return $this->success('', ['config'=>SchemaStudioGlobalConfig::load($m,$key),'resources'=>$resources,'settings'=>$settings]);
+            $state=$this->_editorRevisionRequested()?$this->_editorRevisionState('global',$key):['config'=>SchemaStudioGlobalConfig::load($m,$key)];
+            return $this->success('', $state+['resources'=>$resources,'settings'=>$settings]);
         }
         $raw=$this->getProperty('config_json','');
         if ($op==='global_import')return $this->success('', ['config'=>SchemaStudioGlobalConfig::unpack($raw),'warnings'=>['Проверьте вручную заданные URL, адрес и контакты перед сохранением.']]);

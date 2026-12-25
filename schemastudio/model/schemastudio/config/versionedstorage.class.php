@@ -78,7 +78,7 @@ final class SchemaStudioVersionedStorage {
         $t=self::target($m,$scope,$key);
         return self::result($t,self::snapshot($m,$t));
     }
-    public static function save($m,$scope,$key,$config,$expectedRevision) {
+    public static function save($m,$scope,$key,$config,$expectedRevision,bool $replaceLegacy=false) {
         $t=self::target($m,$scope,$key);
         $global=$scope==='global';
         $c=$global?SchemaStudioGlobalEnvelope::validate($config):SchemaStudioConfigEnvelope::validate($config);
@@ -86,9 +86,14 @@ final class SchemaStudioVersionedStorage {
         $enabled=(int)$c['enabled'];$old=self::snapshot($m,$t);
         self::requireRevision($t,$old,$expectedRevision);
         $previous=self::result($t,$old);
-        if ($previous['legacy']) throw new InvalidArgumentException('SS028: explicit legacy migration required');
+        if ($replaceLegacy) {
+            // Deliberate replacement of a legacy resource override, not a conversion
+            // of its mappings. The caller must obtain explicit user confirmation.
+            if (!$previous['legacy']||$scope!=='resource'||$c['version']!=='2.0')
+                throw new InvalidArgumentException('SS028: explicit replacement requires a legacy resource');
+        } elseif ($previous['legacy']) throw new InvalidArgumentException('SS028: explicit legacy migration required');
         if ($old!==null) {
-            $v=$previous['config']['version'];
+            $v=$previous['config']['version']??null;
             if (($v==='2.1'&&$c['version']!=='2.1')||($v==='1.1'&&$c['version']!=='1.1'))
                 throw new InvalidArgumentException('SS028: configuration downgrade refused');
             if ($old['enabled']===$enabled&&$old['config_json']===$json) return $previous;

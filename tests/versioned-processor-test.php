@@ -16,6 +16,7 @@ final class VersionedProcessorModx extends modX {
         if ($class==='modTemplate') return in_array($criteria,[7,8],true)?new modResource(['id'=>$criteria]):null;
         return parent::getObject($class,$criteria);
     }
+    function getCount($class,$criteria=[]) {return count($this->getCollection($class,$criteria));}
     function log($level,$message) {}
 }
 function versionAction($m,$op,$params=[]) {return action($m,'versioned_'.$op,$params);}
@@ -88,5 +89,48 @@ $before=$x->versionDb->rows;$writes=$x->versionDb->writes;
 vcheck(!versionAction($x,'reset',$resource+['revision'=>$z['revision']])['success'],'extended reset blocked before activation');
 vcheck(!versionAction($x,'save',$resource+['revision'=>$z['revision'],'config_json'=>json_encode($page)])['success'],'extended downgrade blocked');
 vcheck($x->versionDb->rows===$before&&$x->versionDb->writes===$writes,'extended row unchanged');
+// Editor bootstrap must associate metadata with the very same stored snapshot.
+$before=$x->versionDb->rows;$writes=$x->versionDb->writes;
+$meta=['template_id'=>'7','resource_id'=>'21','revision_api'=>'1'];
+$r=action($x,'load',$meta);$loaded=$r['object']??[];
+$expected=SchemaStudioVersionedStorage::read($x,'template',7);
+vcheck($r['success']&&$loaded['scope']==='template'&&$loaded['key']===7&&$loaded['config']===$expected['config']&&$loaded['revision']===$expected['revision'],'editor template metadata and snapshot');
+vcheck(isset($loaded['resources'],$loaded['count'],$loaded['tvs'])&&in_array(21,array_column($loaded['resources'],'id'),true),'editor template metadata retained');
+$r=action($x,'load',['template_id'=>'0','revision_api'=>1]);$z=$r['object']??[];
+vcheck($r['success']&&!$z['exists']&&$z['config']===SchemaStudioTemplateConfig::emptyConfig()&&$z['revision']===SchemaStudioVersionedStorage::read($x,'template',0)['revision'],'editor absent template uses same absence revision');
+vcheck(!action($x,'load',['template_id'=>'7x','revision_api'=>1])['success'],'editor rejects malformed template ID');
+$r=action($x,'global_load',['context_key'=>'web','revision_api'=>1]);$loaded=$r['object']??[];
+$expected=SchemaStudioVersionedStorage::read($x,'global','web');
+vcheck($r['success']&&$loaded['scope']==='global'&&$loaded['key']==='web'&&$loaded['config']===$expected['config']&&$loaded['revision']===$expected['revision'],'editor global metadata and snapshot');
+vcheck(isset($loaded['resources'],$loaded['settings']),'editor global metadata retained');
+$r=action($x,'global_load',['context_key'=>'other','revision_api'=>'1']);$loaded=$r['object']??[];
+vcheck($r['success']&&!$loaded['exists']&&$loaded['revision']===SchemaStudioVersionedStorage::read($x,'global','other')['revision']&&$loaded['config']===SchemaStudioGlobalConfig::defaults(),'editor absent global uses context-bound defaults');
+vcheck(!action($x,'global_load',['context_key'=>'mgr','revision_api'=>1])['success'],'editor rejects mgr context');
+$r=action($x,'global_load',['context_key'=>'web']);vcheck($r['success']&&!array_key_exists('revision',$r['object']),'editor legacy global response unchanged');
+$x->user=null;
+vcheck(!action($x,'load',$meta)['success']&&!action($x,'global_load',['context_key'=>'web','revision_api'=>1])['success'],'editor metadata permission enforced');
+$x->user=$admin;
+vcheck($x->versionDb->rows===$before&&$x->versionDb->writes===$writes,'editor metadata reads never write');
+// Existing user-confirmed replacement workflow, now with revision checking.
+$old=['version'=>'1.0','enabled'=>true,'blocks'=>['ServicePage'=>['enabled'=>true,'nameField'=>'pagetitle']]];
+$target=['scope'=>'resource','template_id'=>'7','resource_id'=>'22'];
+$x->versionDb->rows['resource'][22]=['id'=>(string)$x->versionDb->nextId++,'enabled'=>1,'config_json'=>json_encode($old)];
+$legacyRead=versionAction($x,'read',$target)['object'];
+$before=$x->versionDb->rows;$writes=$x->versionDb->writes;
+$args=$target+['config_json'=>json_encode($page),'revision'=>$legacyRead['revision']];
+vcheck(!versionAction($x,'save',$args)['success'],'editor legacy replacement must be explicit');
+vcheck(!versionAction($x,'save',$target+['config_json'=>json_encode($page),'revision'=>str_repeat('0',64),'replace_legacy'=>1])['success'],'editor stale legacy replacement rejected');
+vcheck(!versionAction($x,'save',$args+['replace_legacy'=>'yes'])['success'],'editor malformed replacement flag rejected');
+vcheck($x->versionDb->rows===$before&&$x->versionDb->writes===$writes,'editor rejected replacements preserve legacy bytes');
+$r=versionAction($x,'save',$args+['replace_legacy'=>'1']);$saved=$r['object']??[];
+vcheck($r['success']&&!$saved['legacy']&&$saved['config']===$page&&$saved['revision']!==$legacyRead['revision'],'editor confirmed legacy resource replacement');
+vcheck(!versionAction($x,'save',$target+['config_json'=>json_encode($page),'revision'=>$saved['revision'],'replace_legacy'=>1])['success'],'editor replacement flag rejected on modern row');
+vcheck(!versionAction($x,'save',$t+['config_json'=>json_encode($page),'revision'=>$b['revision'],'replace_legacy'=>1])['success'],'editor template replacement flag rejected');
+// Unversioned legacy remains eligible only by explicit, revision-bound action.
+unset($old['version']);$target=['scope'=>'resource','template_id'=>'7','resource_id'=>'23'];
+$x->versionDb->rows['resource'][23]=['id'=>(string)$x->versionDb->nextId++,'enabled'=>1,'config_json'=>json_encode($old)];
+$l=versionAction($x,'read',$target)['object'];
+$r=versionAction($x,'save',$target+['config_json'=>json_encode($page),'revision'=>$l['revision'],'replace_legacy'=>1]);
+vcheck($r['success']&&!$r['object']['legacy']&&$r['object']['config']===$page,'editor explicit unversioned resource replacement');
 unset($_SERVER['REQUEST_METHOD']);
 echo 'SS028 VERSIONED MANAGER PASS'.PHP_EOL;
