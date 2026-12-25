@@ -55,5 +55,31 @@ final class SchemaStudioGlobalConfig {
     private static function _table($m) {$p=$m->getOption('table_prefix');if (!is_string($p)||!preg_match('/^[a-zA-Z0-9_]*$/D',$p))throw new RuntimeException('Invalid table prefix');return '`'.$p.'schemastudio_global_configs`';}
     private static function _execute($m,$sql,$args) {$s=$m->prepare($sql);if (!$s||!$s->execute($args))throw new RuntimeException('Global config database operation failed');return $s;}
     public static function load($m,$context) {$s=self::_execute($m,'SELECT enabled, config_json FROM '.self::_table($m).' WHERE context_key = ? LIMIT 1',[$context]);$r=$s->fetch(PDO::FETCH_ASSOC);if (!$r)return self::defaults();$c=self::decode($r['config_json']);$c['enabled']=$c['enabled']&&(bool)$r['enabled'];return $c;}
-    public static function save($m,$context,$raw) {$c=self::validate($raw);$json=json_encode($c,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);if (strlen($json)>self::MAX_BYTES)self::_invalid();$uid=(int)$m->user->get('id');self::_execute($m,'INSERT INTO '.self::_table($m).' (context_key,enabled,config_json,createdon,createdby,editedon,editedby) VALUES (?,?,?,NOW(),?,NOW(),?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),config_json=VALUES(config_json),editedon=NOW(),editedby=VALUES(editedby)',[$context,(int)$c['enabled'],$json,$uid,$uid]);$stored=self::load($m,$context);if ($stored!==$c)throw new RuntimeException('Global config readback mismatch');return $stored;}
+    private static function writeSnapshot($m,$context) {
+        $r=self::_execute($m,'SELECT enabled, config_json FROM '.self::_table($m).' WHERE context_key = ? LIMIT 1',[$context])->fetch(PDO::FETCH_ASSOC);
+        if ($r===false) return null;
+        if (!is_array($r)||!isset($r['enabled'],$r['config_json'])||!is_string($r['config_json'])
+            ||strlen($r['config_json'])>self::MAX_BYTES||!in_array($r['enabled'],[0,1,'0','1'],true))
+            throw new InvalidArgumentException('SS028: stored global configuration is protected');
+        return ['enabled'=>(int)$r['enabled'],'config_json'=>$r['config_json']];
+    }
+    public static function save($m,$context,$raw) {
+        $c=self::validate($raw);
+        $json=json_encode($c,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        if (strlen($json)>self::MAX_BYTES) self::_invalid();
+        $uid=(int)$m->user->get('id');$enabled=(int)$c['enabled'];
+        $table=self::_table($m);$old=self::writeSnapshot($m,$context);
+        if ($old===null) {
+            self::_execute($m,'INSERT INTO '.$table.' (context_key,enabled,config_json,createdon,createdby,editedon,editedby) VALUES (?,?,?,NOW(),?,NOW(),?)',[$context,$enabled,$json,$uid,$uid]);
+        } else {
+            // Strict legacy decoding protects new or damaged profiles from an old client.
+            self::decode($old['config_json']);
+            if ($old['enabled']===$enabled&&$old['config_json']===$json) return $c;
+            $s=self::_execute($m,'UPDATE '.$table.' SET enabled=?,config_json=?,editedon=NOW(),editedby=? WHERE context_key=? AND enabled=? AND BINARY config_json=BINARY ?',[$enabled,$json,$uid,$context,$old['enabled'],$old['config_json']]);
+            if ($s->rowCount()!==1) throw new RuntimeException('SS028: global configuration changed concurrently');
+        }
+        if (self::writeSnapshot($m,$context)!==['enabled'=>$enabled,'config_json'=>$json])
+            throw new RuntimeException('Global config readback mismatch');
+        return $c;
+    }
 }
