@@ -34,7 +34,7 @@ $r=SchemaStudioManagerLexicon::diagnostics($m);$j=json_encode($r,JSON_HEX_TAG|JS
 lcCheck(strpos($j,'</script>')===false&&json_decode($j,true)===$r,'bootstrap JSON hex encoding retains text safely');
 
 $cr=lcTopic('ru','cmp');$ce=lcTopic('en','cmp');
-lcCheck(count($cr)===177&&array_keys($cr)===array_keys($ce),'CMP key parity');
+lcCheck(count($cr)===282&&array_keys($cr)===array_keys($ce),'CMP key parity');
 $m=new SS028LexiconModxDouble();$m->culture='en';$r=SchemaStudioManagerLexicon::cmp($m);
 lcCheck($r['overview']==='Overview'&&$r['save']==='Save'&&end($m->lexicon->topics)==='en:schemastudio:cmp','CMP native English topic');
 $m->version='2.8.6-pl';$m->managerLanguage='ru';$r=SchemaStudioManagerLexicon::cmp($m);
@@ -44,3 +44,10 @@ lcCheck($r['overview']==='Custom overview'&&$r['save']==='Save'&&!isset($r['prev
 $m->lexicon->ok=false;$r=SchemaStudioManagerLexicon::cmp($m);
 lcCheck($r['overview']==='Overview'&&$r['resource_count']==='Resources: ','CMP bundled fallback preserves spacing');
 $d=SchemaStudioManagerLexicon::diagnostics($m);lcCheck($d['preview_title']==='JSON-LD preview'&&!isset($d['overview']),'CMP and diagnostic topics remain separate');
+
+$m=new SS028LexiconModxDouble();$m->culture='en';$r=SchemaStudioManagerLexicon::cmp($m);
+lcCheck(count($r)===282&&$r['item_generic_list']==='Universal list'&&$r['price_tariffs']==='Tariffs'&&$r['price_from']==='From','I18N-C English ItemList and price entries');
+$m->culture='ru';$r=SchemaStudioManagerLexicon::cmp($m);
+lcCheck($r['item_generic_list']==='Универсальный список'&&$r['price_tariffs']==='Тарифы'&&$r['price_from']==='От','I18N-C Russian ItemList and price entries');
+$m->culture='en';$m->overrides=['schemastudio.cmp.price_currency'=>'Custom currency','schemastudio.cmp.price_tariff_name'=>"\xff"];$r=SchemaStudioManagerLexicon::cmp($m);
+lcCheck($r['price_currency']==='Custom currency'&&$r['price_tariff_name']==='Tariff name','I18N-C native override and fallback');

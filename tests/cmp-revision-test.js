@@ -44,7 +44,7 @@ check('unsupported global import preserves draft',()=>{u.globalImport();chooseFi
 check('global export transfers draft without changing revision',()=>{u.globalExport();const r=take('versioned_export');assert.equal(r.params.scope,'global');assert.equal(JSON.parse(r.params.config_json).enabled,false);ok(r,{scope:'global',key:'web',file:{config:glob(false)}});assert.equal(downloaded,'schemastudio-global-web.json');assert.equal(G.revision,tok(18));});
 check('no legacy write endpoint used',()=>{assert.equal(pending.length,0);assert(confirmCount>=3);});
 // Exercise actual navigation and workflow functions with the shipped dictionaries.
-function cmpTopic(lang){const text=fs.readFileSync(path.join(__dirname,'../schemastudio/lexicon',lang,'cmp.inc.php'),'utf8'),dict=Object.create(null);for(const m of text.matchAll(/^\$_lang\['schemastudio\.cmp\.([a-z0-9_]+)'\] = '([^'\r\n]*)';$/gm)){assert(!Object.prototype.hasOwnProperty.call(dict,m[1]));dict[m[1]]=m[2];}assert.equal(Object.keys(dict).length,177);return dict;}
+function cmpTopic(lang){const text=fs.readFileSync(path.join(__dirname,'../schemastudio/lexicon',lang,'cmp.inc.php'),'utf8'),dict=Object.create(null);for(const m of text.matchAll(/^\$_lang\['schemastudio\.cmp\.([a-z0-9_]+)'\] = '([^'\r\n]*)';$/gm)){assert(!Object.prototype.hasOwnProperty.call(dict,m[1]));dict[m[1]]=m[2];}assert.equal(Object.keys(dict).length,282);return dict;}
 const ruCmp=cmpTopic('ru'),enCmp=cmpTopic('en');
 check('I18N-B CMP topic parity and untranslated legacy fallback',()=>{assert.deepEqual(Object.keys(ruCmp),Object.keys(enCmp));assert.equal(u.cmpText('overview','Обзор'),'Обзор');});
 window.SchemaStudioCMP.cmpLexicon=enCmp;
