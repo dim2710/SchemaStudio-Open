@@ -317,9 +317,19 @@ class SchemaStudioResourceHelper {
         $limit = self::MAX_CANDIDATES;
         $model = SchemaStudioModxCompat::model('modResource');
         $out = array();
+        $candidateIds = array();
         foreach ($ids as $id) {
-            if (count($out) >= $limit) { $truncated = true; break; }
-            $out[] = array($id, $this->modx->getObject($model, array('id'=>$id)));
+            if (count($candidateIds) >= $limit) { $truncated = true; break; }
+            $candidateIds[] = $id;
+        }
+        if ($candidateIds) {
+            $byId = array();
+            foreach ($this->modx->getCollection($model, array('id:IN' => array_values(array_unique($candidateIds)))) as $item) {
+                $byId[(int)$item->get('id')] = $item;
+            }
+            foreach ($candidateIds as $id) {
+                $out[] = array($id, $byId[(int)$id] ?? null);
+            }
         }
         foreach ($parents as $parent) {
             $remaining = $limit - count($out);
