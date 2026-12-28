@@ -59,7 +59,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
                 $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplate'));$q->sortby('templatename','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplate'),$q) as $t)$templates[]=array('id'=>(int)$t->get('id'),'name'=>$t->get('templatename'));
                 $allTvs=array();$tvq=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplateVar'));$tvq->sortby('name','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVar'),$tvq) as $tv)$allTvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));
                 $initial=$rid?$this->modx->getObject(SchemaStudioModxCompat::model('modResource'),array('id'=>$rid,'deleted'=>0)):null;
-                return $this->localizedSuccess('',array('templates'=>$templates,'itemlist'=>$itemlist,'manifest'=>$this->presentation()->manifest(SchemaStudioTemplateConfig::manifest((string)$this->modx->getOption('schemastudio.default_currency',null,'RUB'))),'fields'=>SchemaStudioTemplateConfig::fields(),'field_labels'=>$this->presentation()->fields(SchemaStudioTemplateConfig::fieldLabels()),'all_tvs'=>$allTvs,'contexts'=>array_values(array_filter(array_map(function($c) {return $c->get('key');},$this->modx->getCollection(SchemaStudioModxCompat::model('modContext'))),function($k) {return $k!=='mgr';})),'initial_template'=>$initial?(int)$initial->get('template'):null));
+                return $this->localizedSuccess('',array('templates'=>$templates,'itemlist'=>$itemlist,'extended_enabled'=>SchemaStudioActivation::ENABLED,'manifest'=>$this->presentation()->manifest(SchemaStudioTemplateConfig::manifest((string)$this->modx->getOption('schemastudio.default_currency',null,'RUB'))),'fields'=>SchemaStudioTemplateConfig::fields(),'field_labels'=>$this->presentation()->fields(SchemaStudioTemplateConfig::fieldLabels()),'all_tvs'=>$allTvs,'contexts'=>array_values(array_filter(array_map(function($c) {return $c->get('key');},$this->modx->getCollection(SchemaStudioModxCompat::model('modContext'))),function($k) {return $k!=='mgr';})),'initial_template'=>$initial?(int)$initial->get('template'):null));
             }
             if ($tid<0||($tid>0&&!$this->modx->getObject(SchemaStudioModxCompat::model('modTemplate'),$tid)))return $this->localizedFailure('Шаблон не найден.');
             $resource=$rid?$this->modx->getObject(SchemaStudioModxCompat::model('modResource'),array('id'=>$rid,'template'=>$tid,'deleted'=>0)):null;
@@ -134,8 +134,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         return (int)$raw;
     }
 
-    /** Revision-aware manager path. Extended drafts can be transferred, but not
-     * persisted by the manager until the renderer and CMP activation gate. */
+    /** Revision-aware manager path; extended persistence is controlled only by the release gate. */
     private function _versionedAction($op,$path) {
         try {
             require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/versionedstorage.class.php');
@@ -166,9 +165,10 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if ($op==='versioned_reset') {
                 if ($scope!=='resource') throw new InvalidArgumentException('SS028: resource reset only');
                 $current=SchemaStudioVersionedStorage::read($m,$scope,$key);
-                if (($current['config']['version']??null)==='2.1')
+                if (!SchemaStudioActivation::ENABLED&&($current['config']['version']??null)==='2.1')
                     return $this->localizedFailure('SS028: расширенный формат пока не активирован.');
-                return $this->localizedSuccess('',SchemaStudioVersionedStorage::resetResource($m,$key,$this->getProperty('revision',null))+$target);
+                $reset=SchemaStudioVersionedStorage::resetResource($m,$key,$this->getProperty('revision',null));
+                return $this->localizedSuccess('',$reset+$target+(SchemaStudioActivation::ENABLED?['warnings'=>$this->_refreshResourceCache()]:[]));
             }
             $raw=$this->getProperty('config_json',null);
             if (!is_string($raw)||strlen($raw)>262144)
@@ -176,7 +176,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if ($op==='versioned_import') {
                 $c=$global?SchemaStudioGlobalEnvelope::unpack($raw):SchemaStudioConfigEnvelope::unpack($raw,$scope);
                 $warnings=$global?['Проверьте URL, адрес и контакты.']:SchemaStudioConfigTransfer::warnings($m,$c);
-                if (in_array($c['version'],['2.1','1.1'],true))
+                if (!SchemaStudioActivation::ENABLED&&in_array($c['version'],['2.1','1.1'],true))
                     $warnings[]='Расширенный черновик: проверьте источники, идентификаторы и связи перед активацией.';
                 // Imported drafts never acquire a storage revision or cause a write.
                 return $this->localizedSuccess('', ['config'=>$c,'warnings'=>$warnings]+$target);
@@ -186,18 +186,15 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if ($op==='versioned_export')
                 return $this->localizedSuccess('', ['file'=>$global?SchemaStudioGlobalEnvelope::pack($c):SchemaStudioConfigEnvelope::pack($c,$scope)]+$target);
             if ($op!=='versioned_save') throw new InvalidArgumentException('SS028: unknown operation');
-            if ($c['version']!==($global?'1.0':'2.0'))
+            if (!SchemaStudioActivation::ENABLED&&$c['version']!==($global?'1.0':'2.0'))
                 return $this->localizedFailure('SS028: расширенный формат пока не активирован.');
             $replace=$this->getProperty('replace_legacy',null);
             if ($replace!==null&&(!in_array($replace,[1,'1'],true)||$scope!=='resource'))
                 throw new InvalidArgumentException('SS028: invalid explicit replacement');
             $saved=SchemaStudioVersionedStorage::save($m,$scope,$key,$c,$this->getProperty('revision',null),$replace!==null);
             $warnings=[];
-            if ($global) {
-                $warnings=$this->_globalCollisionWarnings($key,$saved['config']);
-                try {if (!$m->getCacheManager()->refresh(['resource'=>[]]))$warnings[]='Очистите кэш MODX вручную.';}
-                catch (Throwable $e) {$warnings[]='Очистите кэш MODX вручную.';}
-            }
+            if ($global) $warnings=$this->_globalCollisionWarnings($key,$saved['config']);
+            if ($global||SchemaStudioActivation::ENABLED) $warnings=array_merge($warnings,$this->_refreshResourceCache());
             return $this->localizedSuccess('Сохранено',$saved+$target+['warnings'=>$warnings]);
         } catch (InvalidArgumentException $e) {
             return $this->localizedFailure('SS028: неверная или защищённая конфигурация либо область.');
@@ -206,6 +203,11 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if (method_exists($this->modx,'log')) $this->modx->log(1,'[SchemaStudio] Revision-aware manager operation failed.');
             return $this->localizedFailure('SS028: конфликт редакции или ошибка хранения. Перечитайте конфигурацию.');
         }
+    }
+    private function _refreshResourceCache() {
+        try {if ($this->modx->getCacheManager()->refresh(['resource'=>[]])) return [];}
+        catch (Throwable $e) {}
+        return ['Очистите кэш MODX вручную.'];
     }
     /** Candidate preview is intentionally independent of publication and storage mutation.
      * Never accept a caller-supplied profile, visibility evidence, clock or Gallery adapter. */
@@ -344,8 +346,9 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         if (!$config['enabled'])return [];
         $m=$this->modx;$warnings=[];
         try {
+            if (SchemaStudioActivation::ENABLED) require_once SchemaStudioModxCompat::coreFile(SchemaStudioModxCompat::corePath($m),'model/schemastudio/config/versionedstorage.class.php');
             $base=SchemaStudioGlobalGraph::base($config['base']?:SchemaStudioGlobalConfig::setting($m,$key,'site_url'));if (!$base)return ['Не задан безопасный канонический URL контекста.'];
-            foreach ($m->getCollection(SchemaStudioModxCompat::model('modContext')) as $ctx) {$other=$ctx->get('key');if ($other===$key||$other==='mgr')continue;$c=SchemaStudioGlobalConfig::load($m,$other);if (!$c['enabled'])continue;$url=SchemaStudioGlobalGraph::base($c['base']?:SchemaStudioGlobalConfig::setting($m,$other,'site_url'));if ($base===$url)$warnings[]='Совпадает канонический URL контекста '.$other.'. Возможна коллизия глобальных ID.';}
+            foreach ($m->getCollection(SchemaStudioModxCompat::model('modContext')) as $ctx) {$other=$ctx->get('key');if ($other===$key||$other==='mgr')continue;$c=SchemaStudioActivation::ENABLED?SchemaStudioVersionedStorage::read($m,'global',$other)['config']:SchemaStudioGlobalConfig::load($m,$other);if (!$c['enabled'])continue;$url=SchemaStudioGlobalGraph::base($c['base']?:SchemaStudioGlobalConfig::setting($m,$other,'site_url'));if ($base===$url)$warnings[]='Совпадает канонический URL контекста '.$other.'. Возможна коллизия глобальных ID.';}
         } catch (Throwable $e) {$warnings[]='Не удалось проверить коллизии между контекстами.';}
         return $warnings;
     }

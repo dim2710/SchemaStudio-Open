@@ -13,6 +13,7 @@ if (PHP_SAPI !== 'cli' && (
 
 require_once dirname(__DIR__,2).'/compatibility.php';
 require_once __DIR__.'/jsonserializer.class.php';
+require_once __DIR__.'/config/activation.class.php';
 SchemaStudioModxCompat::bind('SchemaStudioModxBase','modX','MODX\Revolution\modX');
 SchemaStudioModxCompat::bind('SchemaStudioResourceBase','modResource','MODX\Revolution\modResource');
 /**
@@ -103,9 +104,22 @@ class SchemaStudio {
         if (!$preview && !$this->helper->isPublic($resource)) return array('graph'=>array(),'diagnostics'=>array());
         $helper = $preview ? new SchemaStudioResourceHelper($this->modx, true) : $this->helper;
         try {
-            $config = $configOverride !== null ? $configOverride : $this->loadResourceConfig($resourceId);
-            if ($configOverride === null && $config === array()) {
-                $config = SchemaStudioTemplateConfig::load($this->modx, 'template', (int)$resource->get('template'));
+            if (SchemaStudioActivation::ENABLED && $configOverride===null) {
+                require_once SchemaStudioModxCompat::coreFile($this->corePath,'model/schemastudio/config/versionedstorage.class.php');
+                $state=SchemaStudioVersionedStorage::read($this->modx,'resource',$resourceId);
+                if (!$state['exists']) $state=SchemaStudioVersionedStorage::read($this->modx,'template',(int)$resource->get('template'));
+                $config=$state['config'];
+            } else {
+                $config = $configOverride !== null ? $configOverride : $this->loadResourceConfig($resourceId);
+                if ($configOverride === null && $config === array()) {
+                    $config = SchemaStudioTemplateConfig::load($this->modx, 'template', (int)$resource->get('template'));
+                }
+            }
+            if (SchemaStudioActivation::ENABLED && ($config['version']??null)==='2.1') {
+                // The old preview endpoints must not turn a draft into a public override.
+                // The dedicated versioned_preview endpoint remains the draft renderer.
+                if ($configOverride!==null) return ['graph'=>[],'diagnostics'=>[]];
+                return $this->_buildExtendedStored($resource,$config,$globalOverride,$preview);
             }
             if (is_array($config) && array_key_exists('version',$config)
                 && !in_array($config['version'],['1.0','2.0'],true)) {
@@ -119,7 +133,7 @@ class SchemaStudio {
                 $result['diagnostics']=$this->diagnostics->toArray();
                 return $result;
             }
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             $this->diagnostics->error('General','Не удалось получить или обработать конфигурацию.');
             return array('graph'=>array(),'diagnostics'=>$this->diagnostics->toArray());
         }
@@ -150,12 +164,50 @@ class SchemaStudio {
         return array('graph' => $this->_appendGlobals($graph,$resource,$globalOverride,$preview), 'diagnostics' => $this->diagnostics->toArray());
     }
 
+    /** Trusted stored global profile. No request-controlled visibility, clock or context. */
+    private function _storedProfile($resource,?array $override,bool $preview) {
+        require_once SchemaStudioModxCompat::coreFile($this->corePath,'model/schemastudio/config/versionedstorage.class.php');
+        $key=(string)$resource->get('context_key');
+        if (!SchemaStudioGlobalConfig::context($this->modx,$key)) return null;
+        $c=$override!==null&&$preview?SchemaStudioGlobalEnvelope::validate($override):SchemaStudioVersionedStorage::read($this->modx,'global',$key)['config'];
+        $settings=[];foreach (['site_url','site_name','cultureKey'] as $setting)$settings[$setting]=SchemaStudioGlobalConfig::setting($this->modx,$key,$setting);
+        return ['context'=>$key,'config'=>$c,'settings'=>$settings];
+    }
+
+    private function _buildExtendedStored($resource,array $config,?array $globalOverride,bool $preview) {
+        if (!$this->helper->isPublic($resource)) return ['graph'=>[],'diagnostics'=>[]];
+        try {
+            require_once SchemaStudioModxCompat::coreFile($this->corePath,'model/schemastudio/config/extendedgraph.class.php');
+            $profile=null;
+            try {$profile=$this->_storedProfile($resource,$globalOverride,$preview);}
+            catch (Throwable $e) {$this->diagnostics->warning('Global','Глобальный профиль недоступен. Исходный граф сохранён.');}
+            $zone=new DateTimeZone(date_default_timezone_get());
+            $built=SchemaStudioExtendedGraph::buildCandidate($this->modx,$this->helper,$resource,$config,new DateTimeImmutable('now',$zone),$zone,$profile,[],null);
+            // Do not export internal issue provenance or unverified Gallery/Review evidence.
+            return ['graph'=>$built['graph'],'diagnostics'=>array_merge($this->diagnostics->toArray(),$built['diagnostics'])];
+        } catch (Throwable $e) {
+            $this->diagnostics->error('General','Не удалось получить или обработать конфигурацию.');
+            return ['graph'=>[],'diagnostics'=>$this->diagnostics->toArray()];
+        }
+    }
+
     private function _appendGlobals(array $graph,$resource,?array $override,bool $preview) {
         if (!$graph || !$this->helper->isPublic($resource)) return $graph;
         $key=(string)$resource->get('context_key');
         if ($key==='' || $key==='mgr') return $graph;
         try {
             // Overrides are accepted only in the authenticated manager preview path.
+            if (SchemaStudioActivation::ENABLED) {
+                $profile=$this->_storedProfile($resource,$override,$preview);
+                if ($profile===null||!$profile['config']['enabled']) return $graph;
+                $c=$profile['config'];$settings=$profile['settings'];
+                $graph=(new SchemaStudioGlobalGraph($this->diagnostics))->enrich($graph,SchemaStudioGlobalEnvelope::legacyPart($c),$settings);
+                if (($c['version']??null)==='1.1') {
+                    $base=SchemaStudioGlobalGraph::base($c['base']!==''?$c['base']:($settings['site_url']??''));
+                    if ($base!==null) $graph=SchemaStudioSingletonGraph::build($this->helper,$resource,$graph,[],null,['context'=>$key,'base'=>$base,'block'=>$c['person']])['graph'];
+                }
+                return $graph;
+            }
             $c=$override!==null&&$preview?SchemaStudioGlobalConfig::validate($override):SchemaStudioGlobalConfig::load($this->modx,$key);
             if (!$c['enabled']) return $graph;
             if (!SchemaStudioGlobalConfig::context($this->modx,$key)) return $graph;
