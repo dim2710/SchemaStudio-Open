@@ -14,10 +14,10 @@ if (PHP_SAPI !== 'cli' && (
 require_once dirname(__FILE__) . '/base.class.php';
 class SchemaStudioResourceConfigGetProcessor extends SchemaStudioResourceConfigProcessor {
     public function process() {
-        if (!$this->checkPermissions()) return $this->failure('Недостаточно прав.');
+        if (!$this->checkPermissions()) return $this->localizedFailure('Недостаточно прав.');
         $resourceId = $this->validateResourceId();
         if ($resourceId <= 0) {
-            return $this->failure('Ресурс не найден.');
+            return $this->localizedFailure('Ресурс не найден.');
         }
         $row = $this->fetchConfig($resourceId);
         if (!$row) {

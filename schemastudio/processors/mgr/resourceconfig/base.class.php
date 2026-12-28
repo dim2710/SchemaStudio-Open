@@ -16,6 +16,13 @@ SchemaStudioModxCompat::bind('SchemaStudioProcessorBase','modProcessor','MODX\Re
 abstract class SchemaStudioResourceConfigProcessor extends SchemaStudioProcessorBase {
     protected $corePath;
     protected $table;
+    protected function localizedFailure($message) {
+        try {
+            require_once dirname(__DIR__,3).'/model/schemastudio/helpers/managerpresentation.class.php';
+            $message=(new SchemaStudioManagerPresentation($this->modx))->message($message);
+        } catch (Throwable $e) {}
+        return $this->failure($message);
+    }
 
     public function checkPermissions() { return $this->modx->user && $this->modx->user->get('sudo') && $this->modx->user->hasSessionContext('mgr'); }
 

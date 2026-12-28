@@ -14,7 +14,7 @@ if (PHP_SAPI !== 'cli' && (
 require_once dirname(__FILE__) . '/base.class.php';
 class SchemaStudioResourceConfigPreviewProcessor extends SchemaStudioResourceConfigProcessor {
     public function process() {
-        return $this->failure('Устаревший процессор отключён. Используйте редактор SchemaStudio.');
+        return $this->localizedFailure('Устаревший процессор отключён. Используйте редактор SchemaStudio.');
     }
 }
 return 'SchemaStudioResourceConfigPreviewProcessor';
