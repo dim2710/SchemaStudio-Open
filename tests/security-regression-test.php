@@ -29,16 +29,16 @@ class SecurityCountingModx extends modX {
 }
 $cm=new SecurityCountingModx();$ids=range(1000,1299);$cm->resources=[new modResource(['id'=>999,'pagetitle'=>'Test'],['audit_ids'=>implode(',',$ids)])];foreach($ids as $id)$cm->resources[]=new modResource(['id'=>$id,'parent'=>999,'pagetitle'=>'Item '.$id]);$cm->resource=$cm->resources[0];$s=new SchemaStudio($cm);
 $c=$config;$c['blocks']=['RelatedServices'=>$config['blocks']['RelatedServices']];$c['blocks']['RelatedServices']['list']=['source'=>'tv','value'=>'audit_ids'];$result=$s->buildGraph(999,$c);$g=byType($result);
-check($cm->lookups<=201&&count($g['ItemList']['itemListElement'])===200,'SEC-F03 ID lookup cap before database access');
+check($cm->lookups===1&&$cm->queryLimits===[0]&&$cm->loaded===200&&count($g['ItemList']['itemListElement'])===200,'SEC-F03 ID lookup cap before database access');
 check(count(array_filter($result['diagnostics'],function($d){return $d['level']==='warning'&&strpos($d['message'],'200 кандидатов')!==false;}))===1,'SEC-F03 truncation explicitly diagnosed');
 echo 'METRIC ID lookups='.$cm->lookups.PHP_EOL;
 $c['blocks']['RelatedServices']['list']=['source'=>'children','value'=>''];$g=byType($s->buildGraph(999,$c));
-check($cm->queryLimits===[201]&&$cm->loaded===201&&count($g['ItemList']['itemListElement'])===200,'SEC-F03 parent query limit before collection, sentinel row');
+check($cm->queryLimits===[0,201]&&$cm->loaded===401&&count($g['ItemList']['itemListElement'])===200,'SEC-F03 parent query limit before collection, sentinel row');
 echo 'METRIC parent mock loaded='.$cm->loaded.PHP_EOL;
 $cm->resource->tv['audit_ids']=str_repeat('1000,',4000);$c['blocks']['RelatedServices']['list']=['source'=>'tv','value'=>'audit_ids'];$before=$cm->lookups;$result=$s->buildGraph(999,$c);
 check(!isset(byType($result)['ItemList'])&&$cm->lookups===$before+1,'SEC-F03 oversized ID input refused before candidates');
 $legacyList['blocks']['RelatedServices']['ids']=implode(',',$ids);$cm->stored['resource'][999]=stored($legacyList);$before=$cm->lookups;
-check(count(byType($s->buildGraph(999))['ItemList']['itemListElement'])===200&&$cm->lookups===$before+201,'SEC-F03 legacy candidate cap');
+check(count(byType($s->buildGraph(999))['ItemList']['itemListElement'])===200&&$cm->lookups===$before+1&&$cm->queryLimits===[0,201,0]&&$cm->loaded===601,'SEC-F03 legacy candidate cap');
 $c=$config;$c['blocks']=['FAQPage'=>$config['blocks']['FAQPage']];$cm->resource->tv['faqs']='['.str_repeat(' ',262144).']';
 check(!isset(byType($s->buildGraph(999,$c))['FAQPage']),'SEC-F03 oversized FAQ TV rejected');
 $d=new SchemaStudioDiagnostics();$d->info('Probe','[[!SS_AUDIT_INERT_MARKER]] --->');$comment=$d->toHtmlComment();
