@@ -86,6 +86,84 @@ final class SchemaStudioRuntime {
             'enabled'=>(bool)$modx->getOption('schemastudio.enabled',null,false),
             'currency'=>(string)$modx->getOption('schemastudio.default_currency',null,'RUB'),'json'=>extension_loaded('json'),'pdo_mysql'=>extension_loaded('pdo_mysql'));
     }
+    // Only the request that rendered the script can recover it. Never save it in
+    // a MODX placeholder, resource cache, session or other persistent state.
+    private static $manualScript = null;
+
+    private static function manualTag($element) {
+        if (!is_object($element) || !class_exists('SchemaStudioModxCompat', false) ||
+            !is_a($element, SchemaStudioModxCompat::model('modSnippet'))) return null;
+        // runSnippet() also synthesizes a tag in modElement::process(). Only
+        // accept a direct native parser->processTag()->snippet->process() call.
+        $parserCall = false;
+        $frames = debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS, 12);
+        foreach ($frames as $i=>$frame) {
+            if (($frame['object']??null) !== $element || ($frame['function']??'') !== 'process') continue;
+            $caller = $frames[$i+1]??[];
+            $parserCall = ($caller['function']??'') === 'processTag' &&
+                is_object($caller['object']??null) && is_a($caller['object'], SchemaStudioModxCompat::model('modParser'));
+            break;
+        }
+        if (!$parserCall) return null;
+        $tag = $element->getTag();
+        // Only native uncached SchemaStudio tags; do not recover runSnippet(),
+        // cached tags, raw JSON or arbitrary element output.
+        return is_string($tag) && strlen($tag) <= 2048 &&
+            preg_match('~\A\[\[!SchemaStudio(?:\s*\?[^\r\n]*)?\]\]\z~D', $tag) === 1 ? $tag : null;
+    }
+
+    private static function sameManualRequest($modx) {
+        $state = self::$manualScript;
+        return is_array($state) && $state['modx'] === $modx &&
+            $state['resource'] === $modx->resource && $state['context'] === $modx->context &&
+            (int)$modx->resource->get('id') === $state['id'] &&
+            (string)$modx->resource->get('context_key') === $state['key'] &&
+            (string)$modx->context->get('key') === $state['key'];
+    }
+
+    public static function rememberManualScript($modx, $element, $script) {
+        // Recording must never change the normal snippet result if MODX's
+        // element metadata is unavailable or malformed.
+        self::$manualScript = null;
+        try {
+            $tag = self::manualTag($element);
+            if ($tag === null || !is_object($modx->resource) || !is_object($modx->context) ||
+                !is_string($script) || strlen($script) > 2 * 1024 * 1024 + 128 ||
+                strpos($script, '<script type="application/ld+json">') !== 0 ||
+                substr($script, -9) !== '</script>') return;
+            $id = (int)$modx->resource->get('id');
+            $key = (string)$modx->context->get('key');
+            if ($id <= 0 || $key === '' || $key === 'mgr' ||
+                (string)$modx->resource->get('context_key') !== $key) return;
+            self::$manualScript = ['modx'=>$modx, 'resource'=>$modx->resource, 'context'=>$modx->context,
+                'id'=>$id, 'key'=>$key, 'tag'=>$tag, 'script'=>$script, 'repeat'=>false];
+        } catch (Throwable $e) { self::$manualScript = null; }
+    }
+
+    public static function noteManualRepeat($modx, $element) {
+        try {
+            if (self::sameManualRequest($modx) && self::manualTag($element) === self::$manualScript['tag']) {
+                self::$manualScript['repeat'] = true;
+            }
+        } catch (Throwable $e) { self::$manualScript = null; }
+    }
+
+    public static function hasManualRepeat($modx) {
+        try { return self::sameManualRequest($modx) && self::$manualScript['repeat']; }
+        catch (Throwable $e) { return false; }
+    }
+
+    /** MODX may overwrite identical tag results with the last (empty) result.
+     * Restore the already-authorized script once, only at final HTML output.
+     * A normal single call, a distinct tag, or an existing graph is unchanged.
+     */
+    public static function recoverManualScript($modx, $html) {
+        if (!self::hasManualRepeat($modx)) return $html;
+        $script = self::$manualScript['script'];
+        self::$manualScript = null;
+        return self::insert($html, static function() use ($script) { return $script; });
+    }
+
     /** Conservative policy: never append to an HTML document with existing JSON-LD. */
     public static function insert($html, callable $render) {
         if (!is_string($html) || $html === '') return $html;

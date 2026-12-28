@@ -20,6 +20,9 @@ if (PHP_SAPI !== 'cli' && (
 
 if (!$modx->getOption('schemastudio.enabled', null, false)) return '';
 if ($modx->getPlaceholder('schemastudio_graph_rendered') === '1') {
+    if (class_exists('SchemaStudioRuntime', false)) {
+        SchemaStudioRuntime::noteManualRepeat($modx, isset($this) ? $this : null);
+    }
     return '';
 }
 
@@ -34,6 +37,7 @@ try {
     $corePath = SchemaStudioModxCompat::corePath($modx);
     $classFile = SchemaStudioModxCompat::coreFile($corePath, 'model/schemastudio/schemastudio.class.php');
     require_once $classFile;
+    require_once SchemaStudioModxCompat::coreFile($corePath, 'model/schemastudio/runtime.class.php');
     $properties = is_array($scriptProperties) ? $scriptProperties : array();
     // Manager preview is exclusively an administrative processor capability.
     unset($properties['managerPreview']);
@@ -48,6 +52,7 @@ if (trim($output) === '') {
     return '';
 }
 
+SchemaStudioRuntime::rememberManualScript($modx, isset($this) ? $this : null, $output);
 $modx->setPlaceholder('schemastudio_graph_rendered', '1');
 
 return "\n" . $output . "\n";

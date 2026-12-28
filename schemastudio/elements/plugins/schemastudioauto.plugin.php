@@ -13,7 +13,11 @@ if (PHP_SAPI !== 'cli' && (
 
 /** Opt-in automatic HTML output. Manual snippet remains supported. */
 if ($modx->event->name !== 'OnWebPagePrerender' || !$modx->resource || !$modx->context || $modx->context->get('key') === 'mgr') return;
-if (!$modx->getOption('schemastudio.enabled',null,false) || $modx->getOption('schemastudio.output_mode',null,'auto') !== 'auto') return;
+if (!$modx->getOption('schemastudio.enabled',null,false)) return;
+$ssAuto = $modx->getOption('schemastudio.output_mode',null,'auto') === 'auto';
+// Manual mode still places a normal snippet at its call site. Only recover
+// a lost identical-tag result in the current request, never generate a new graph.
+if (!$ssAuto && (!class_exists('SchemaStudioRuntime',false) || !SchemaStudioRuntime::hasManualRepeat($modx))) return;
 if (!isset($modx->resource->_output) || !is_string($modx->resource->_output)) return;
 try {
     $type = $modx->resource->getOne('ContentType');
@@ -27,6 +31,11 @@ try {
     require_once $compat;
     $path = SchemaStudioModxCompat::corePath($modx);
     require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/runtime.class.php');
+    if (SchemaStudioRuntime::hasManualRepeat($modx)) {
+        $modx->resource->_output = SchemaStudioRuntime::recoverManualScript($modx, $modx->resource->_output);
+        return;
+    }
+    if (!$ssAuto) return;
     require_once SchemaStudioModxCompat::coreFile($path, 'model/schemastudio/schemastudio.class.php');
     $modx->resource->_output = SchemaStudioRuntime::insert($modx->resource->_output, function() use ($modx) {
         return (new SchemaStudio($modx))->render();
