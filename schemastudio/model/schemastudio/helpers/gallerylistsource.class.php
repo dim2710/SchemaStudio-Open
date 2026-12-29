@@ -19,6 +19,182 @@ final class SchemaStudioGalleryReader {
         $this->context=$context;
         $this->albums=$visibleAlbums;
     }
+    /** Standard Gallery 2.0.5 local public file source only. The administrator declares
+     * the display selection; no claim that custom page templates have been inspected.
+     * Never invoke Gallery snippets, connector, phpThumb or a custom media source. */
+    public static function configured(SchemaStudioModxBase $m,SchemaStudioResourceHelper $helper,$origin,array $list,?int &$probe=null) {
+        try {
+            $probe=1;
+            if (!isset($list['selection'])||!$helper->isPublic($origin)) return null;
+            $selection=SchemaStudioConfiguredSelection::validate($list['selection'],$list['source']);
+            $value=$list['source']==='gallery-tv'?$helper->tvValue($origin,$list['value']):$list['value'];
+            $id=self::id(is_string($value)?trim($value):$value);if ($id===null) return null;
+            $context=$origin->get('context_key');
+            // Avoid resolving filesystem/URL settings from another context (e.g. manager preview).
+            // For a preview use the actual origin's web context only if context settings match.
+            if (!isset($m->context)||$m->context->get('key')!==$context) return null;
+            $probe=2;
+            $packageClass=SchemaStudioModxCompat::is3()?'MODX\\Revolution\\Transport\\modTransportPackage':'transport.modTransportPackage';
+            $package=$m->getObject($packageClass,['signature'=>'gallery-2.0.5-pl']);
+            if (!$package||!$package->get('installed')||$package->get('disabled')) return null;
+            $probe=3;
+            $core=rtrim(MODX_CORE_PATH,'/\\').'/components/gallery/';
+            $configured=$m->getOption('gallery.core_path',null,$core);
+            $configured=str_replace('{core_path}',rtrim(MODX_CORE_PATH,'/\\').'/',(string)$configured);
+            if (realpath($core)!==rtrim($core,'/')||realpath($configured)!==rtrim($core,'/')||is_link($core)||
+                realpath($core.'model')!==$core.'model') return null;
+            // Exact tested Gallery version and class bytes, not just a historical registry row.
+            foreach(['galitem.class.php'=>'08edf27270fc4ffcf131d83f6443b78cddcd348f706cbd4c12200b6a96854ed2',
+                'galalbum.class.php'=>'a5f2db20f2531cd2c46304dcea21004f402859a504ce705b9e37319405dd9c66',
+                'galalbumitem.class.php'=>'734ce74d2e21b7a96141baa8eff7368d79c4bc277081604211c142ddfe1e7dcc',
+                'galalbumcontext.class.php'=>'242704a290dc763de3ec8a510f19d66d5e7a97b573ecaf47dc959a156d2c0acd'] as $name=>$digest) {
+                $file=$core.'model/gallery/'.$name;
+                if (realpath($file)!==$file||!is_file($file)||hash_file('sha256',$file)!==$digest) return null;
+            }
+            if (!$m->addPackage('gallery',$core.'model/')) return null;
+            $probe=4;
+            // Reject any explicit media-source ACL, independent of the current visitor's privileges.
+            $mediaId=self::id($m->getOption('gallery.mediaSource',null,1));if ($mediaId===null) return null;
+            $accessClass=SchemaStudioModxCompat::is3()?'MODX\\Revolution\\Sources\\modAccessMediaSource':'sources.modAccessMediaSource';
+            $table=$m->getTableName($accessClass);
+            if (!is_string($table)||!preg_match('/\A(?:`[A-Za-z0-9_]+`|[A-Za-z0-9_]+)\z/D',$table)) return null;
+            $stmt=$m->prepare('SELECT COUNT(*) FROM '.$table.' WHERE target=:target');
+            if (!$stmt||!$stmt->execute([':target'=>$mediaId])) return null;
+            $count=$stmt->fetchColumn();if ($stmt->errorCode()!=='00000'||!in_array($count,[0,'0'],true)) return null;
+            // Read only the built-in root filesystem source's stored properties; do not
+            // instantiate or initialize any custom media source or modify native session state.
+            $probe=5;
+            $mediaClass=SchemaStudioModxCompat::is3()?'MODX\\Revolution\\Sources\\modMediaSource':'sources.modMediaSource';
+            $table=$m->getTableName($mediaClass);
+            if (!is_string($table)||!preg_match('/\A(?:`[A-Za-z0-9_]+`|[A-Za-z0-9_]+)\z/D',$table)) return null;
+            $stmt=$m->prepare('SELECT class_key,properties FROM '.$table.' WHERE id=:id');
+            if (!$stmt||!$stmt->execute([':id'=>$mediaId])) return null;
+            $media=$stmt->fetch(PDO::FETCH_ASSOC);
+            if ($stmt->errorCode()!=='00000'||!is_array($media)||!self::rootMedia($media,SchemaStudioModxCompat::is3())) return null;
+            $root=rtrim(MODX_BASE_PATH,'/\\');$baseUrl=MODX_BASE_URL;
+            if (realpath($root)!==$root||$baseUrl!=='/'||rtrim((string)$m->getOption('base_path',null,MODX_BASE_PATH),'/\\')!==$root||$m->getOption('base_url',null,MODX_BASE_URL)!==$baseUrl) return null;
+            $probe=6;
+            // Exact standard local path/URL pair; no remote host or private core/manager path.
+            $path=$m->call('galAlbum','getFilesPath',[$m]);$filesUrl=$m->call('galAlbum','getFilesUrl',[$m]);
+            if (!is_string($path)||!is_string($filesUrl)||!is_string($baseUrl)||!preg_match('~\A/(?:[A-Za-z0-9_-]+/)*\z~D',$baseUrl)) return null;
+            $path=rtrim($path,'/');
+            if (realpath($path)!==$path||($path!==$root.'/assets/gallery'&&strpos($path,$root.'/assets/gallery/')!==0)||is_link($path)) return null;
+            $relative=substr($path,strlen($root)+1).'/';
+            if (!preg_match('~\Aassets/(?:[A-Za-z0-9_-]+/)+\z~D',$relative)||$filesUrl!==$baseUrl.$relative) return null;
+            $site=SchemaStudioGlobalGraph::url($helper->siteUrl());$parts=$site===null?null:parse_url($site);
+            if (!$parts||isset($parts['query'])||isset($parts['fragment'])) return null;
+            $host=$parts['scheme'].'://'.$parts['host'].(isset($parts['port'])?':'.$parts['port']:'');
+            $probe=7;
+            $album=$m->getObject('galAlbum',['id'=>$id]);
+            if (!self::permitted($album)||(int)$album->get('active')!==1) return null;
+            // Query is bounded before loading any member objects. Do not silently truncate
+            // a gallery that exceeds the existing candidate budget.
+            $probe=8;
+            $links=self::configuredLinks($m,$id);
+            if ($links===null) return null;
+            $items=[];$seen=[];
+            foreach($links as $link) {
+                $itemId=self::id($link->get('item'));
+                if ($itemId===null||isset($seen[$itemId])||(int)$link->get('album')!==$id) return null;
+                $seen[$itemId]=true;
+                if (!self::permitted($link)) continue;
+                $item=$m->getObject('galItem',['id'=>$itemId]);
+                if (!self::permitted($item)||(int)$item->get('active')!==1||$item->get('mediatype')!=='image') continue;
+                $items[$itemId]=['rank'=>$link->get('rank'),'id'=>$itemId,'createdon'=>$item->get('createdon'),'item'=>$item];
+            }
+            // Gallery rank/ID/date sorts use source-specific stable numeric values.
+            $probe=9;
+            $keys=SchemaStudioConfiguredSelection::keys($items,$selection,static function($row,$order){
+                $v=$row[$order];if ($order==='createdon'&&is_string($v)&&!is_numeric($v)) { $t=strtotime($v);return $t===false?null:$t; }return $v;
+            });
+            $visible=[];
+            foreach($keys as $itemId) {
+                $filename=$items[$itemId]['item']->get('filename');
+                // Reject ambiguous paths, percent encoding, traversal and symlinks.
+                if (!is_string($filename)||!preg_match('~\A(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\z~D',$filename)) continue;
+                $file=$path.'/'.$filename;$image=self::imageUrl($host.$filesUrl.$filename);
+                if ($image===null||realpath($file)!==$file||!is_file($file)||!is_readable($file)||is_link($file)) continue;
+                $visible[]=['id'=>$itemId,'image'=>$image];
+            }
+            $probe=10;
+            return new self($m,(int)$origin->get('id'),$context,[$id=>$visible]);
+        } catch (Throwable $e) {return null;}
+    }
+    /** Distinguish an empty album from a failed or incomplete native collection read.
+     * MySQL 8 reserves RANK; xPDO appends sort expressions verbatim. */
+    private static function configuredLinks(SchemaStudioModxBase $m,int $id): ?array {
+        $table=$m->getTableName('galAlbumItem');
+        if (!is_string($table)||!preg_match('/\A(?:`[A-Za-z0-9_]+`|[A-Za-z0-9_]+)\z/D',$table)) return null;
+        $stmt=$m->prepare('SELECT COUNT(*) FROM '.$table.' WHERE `album`=:album');
+        if (!$stmt||!$stmt->execute([':album'=>$id])) return null;
+        $count=$stmt->fetchColumn();
+        if ($stmt->errorCode()!=='00000'||(!is_int($count)&&!is_string($count))||!preg_match('/\A(?:0|[1-9][0-9]{0,9})\z/D',(string)$count)|| (float)$count>SchemaStudioResourceHelper::MAX_CANDIDATES) return null;
+        if ((int)$count===0) return [];
+        $q=$m->newQuery('galAlbumItem',['album'=>$id]);if (!$q) return null;
+        $q->sortby('`rank`','ASC');$q->sortby('`item`','ASC');$q->limit(SchemaStudioResourceHelper::MAX_CANDIDATES+1);
+        $links=$m->getCollection('galAlbumItem',$q);
+        if (!is_array($links)||count($links)!==(int)$count) return null;
+        return $links;
+    }
+    private static function rootMedia(array $media,bool $modern): bool {
+        $expected=$modern?'MODX\\Revolution\\Sources\\modFileMediaSource':'sources.modFileMediaSource';
+        if (($media['class_key']??null)!==$expected||!array_key_exists('properties',$media)) return false;
+        $raw=$media['properties'];
+        if ($raw===null||$raw==='') $properties=[];
+        elseif(is_string($raw)&&strlen($raw)<=65536) {
+            // xPDO fields of phptype=array are stored as PHP serialized data in MODX 2/3.
+            // Decode only bounded scalar/array data, never invoke PHP object deserialization.
+            if (strncmp($raw,'a:',2)===0) {
+                $pos=0;$budget=2048;
+                try {$properties=self::mediaArrayValue($raw,$pos,$budget,0);}
+                catch (InvalidArgumentException $e) {return false;}
+                if ($pos!==strlen($raw)) return false;
+            } else {$properties=json_decode($raw,true,16);}
+            if(!is_array($properties)) return false;
+        } else return false;
+        // Native modFileMediaSource defaults: empty paths, relative=true, public.
+        foreach(['basePath'=>'','baseUrl'=>'','basePathRelative'=>true,'baseUrlRelative'=>true,'visibility'=>'public'] as $name=>$default) {
+            if (!array_key_exists($name,$properties)) continue;
+            $p=$properties[$name];if (!is_array($p)||!array_key_exists('value',$p)) return false;
+            if (is_bool($default)) {if (!in_array($p['value'],[true,1,'1'],true)) return false;}
+            elseif($p['value']!==$default) return false;
+        }
+        // The native storage format is a keyed property map, not an arbitrary list.
+        foreach(array_keys($properties) as $key) if (!is_string($key)) return false;
+        return true;
+    }
+    /** Bounded data-only subset of PHP serialize: arrays, strings, bools, ints, null.
+     * No objects, references, duplicate keys, trailing bytes, or implicit key coercion. */
+    private static function mediaArrayValue(string $raw,int &$pos,int &$budget,int $depth) {
+        if (--$budget<0 || $depth>16 || $pos>=strlen($raw)) throw new InvalidArgumentException('Invalid media properties');
+        $tag=$raw[$pos];
+        if (substr($raw,$pos,2)==='N;') {$pos+=2;return null;}
+        if ($tag==='b' && preg_match('/\Gb:([01]);/',$raw,$m,0,$pos)) {$pos+=strlen($m[0]);return $m[1]==='1';}
+        if ($tag==='i' && preg_match('/\Gi:(-?(?:0|[1-9][0-9]{0,18}));/',$raw,$m,0,$pos)) {
+            $v=(int)$m[1];if ((string)$v!==$m[1]) throw new InvalidArgumentException('Invalid media integer');
+            $pos+=strlen($m[0]);return $v;
+        }
+        if ($tag==='s' && preg_match('/\Gs:(0|[1-9][0-9]{0,4}):"/',$raw,$m,0,$pos)) {
+            $pos+=strlen($m[0]);$n=(int)$m[1];
+            if ($n>strlen($raw)-$pos-2 || substr($raw,$pos+$n,2)!=='";') throw new InvalidArgumentException('Invalid media string');
+            $v=substr($raw,$pos,$n);$pos+=$n+2;return $v;
+        }
+        if ($tag==='a' && preg_match('/\Ga:(0|[1-9][0-9]{0,2}):\{/',$raw,$m,0,$pos)) {
+            $pos+=strlen($m[0]);$n=(int)$m[1];$v=[];
+            if ($n>512) throw new InvalidArgumentException('Invalid media array');
+            for ($i=0;$i<$n;$i++) {
+                $key=self::mediaArrayValue($raw,$pos,$budget,$depth+1);
+                if (!is_int($key)&&!is_string($key)) throw new InvalidArgumentException('Invalid media key');
+                // PHP's native serializer uses integer tokens for integer keys.
+                if (is_string($key)&&is_int(array_key_first([$key=>true]))) throw new InvalidArgumentException('Invalid media key');
+                if (array_key_exists($key,$v)) throw new InvalidArgumentException('Duplicate media key');
+                $v[$key]=self::mediaArrayValue($raw,$pos,$budget,$depth+1);
+            }
+            if (substr($raw,$pos,1)!=='}') throw new InvalidArgumentException('Invalid media array');
+            ++$pos;return $v;
+        }
+        throw new InvalidArgumentException('Invalid media data');
+    }
     private static function permitted($object) {
         return $object && (!is_callable([$object,'checkPolicy']) || $object->checkPolicy('view'));
     }

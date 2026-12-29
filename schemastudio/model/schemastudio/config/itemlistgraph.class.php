@@ -63,7 +63,7 @@ final class SchemaStudioItemListGraph {
         return is_string($name) && $name!=='' && strpos($name,'[[')===false &&
             strpos($name,']]')===false && !preg_match('/^\s*@[a-z]/i',$name)?$name:null;
     }
-    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instances,array $legacyGraph=[],?SchemaStudioGalleryReader $gallery=null) {
+    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instances,array $legacyGraph=[],?SchemaStudioGalleryReader $gallery=null,?SchemaStudioModxBase $configuredModx=null) {
         $instances=SchemaStudioInstanceConfig::validate($instances,SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields());
         $out=['graph'=>[],'stats'=>[],'issues'=>[],'issueCount'=>0,'issuesTruncated'=>false,'examined'=>0];
         if(!$origin || !$helper->isPublic($origin)) {
@@ -86,7 +86,7 @@ final class SchemaStudioItemListGraph {
             if(array_key_exists($listId,$legacy)) {
                 self::issue($out,$key,['reason'=>'list_identity_collision']);continue;
             }
-            if(in_array($source,['gallery','gallery-tv'],true) && $gallery===null) {
+            if(in_array($source,['gallery','gallery-tv'],true) && $gallery===null && ($configuredModx===null||!isset($instance['list']['selection']))) {
                 self::issue($out,$key,['reason'=>'adapter_unavailable']);continue;
             }
             // Reserve a complete per-list candidate budget; never weaken the existing 200 limit.
@@ -100,7 +100,11 @@ final class SchemaStudioItemListGraph {
                 $candidates=$selection['items'];
                 foreach($selection['issues'] as $issue) self::issue($out,$key,$issue);
             } elseif(in_array($source,['gallery','gallery-tv'],true)) {
-                $selection=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$gallery,$members);
+                $reader=$gallery;
+                if ($reader===null&&$configuredModx!==null) $reader=SchemaStudioGalleryReader::configured($configuredModx,$helper,$origin,$instance['list']);
+                $selection=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$reader,$members);
+                // Configured selection may scan up to 200 membership rows even if display limit is small.
+                if ($gallery===null&&$configuredModx!==null) $out['examined']+=SchemaStudioResourceHelper::MAX_CANDIDATES-min(SchemaStudioResourceHelper::MAX_CANDIDATES,$selection['found']);
                 $candidates=$selection['items'];
                 foreach($selection['issues'] as $issue) self::issue($out,$key,$issue);
             } else {

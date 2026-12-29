@@ -31,7 +31,12 @@ final class SchemaStudioReviewSource {
                 'properties'=>$config['properties']]],$registry,SchemaStudioPropertyRegistry::resourceFields());
         } elseif ($config['properties']!==[]) self::fail();
         $a=$config['aggregate'];
-        self::keys($a,['mode','properties']);
+        $keys=['mode','properties'];
+        foreach(['displayed','complete'] as $flag) if (is_array($a)&&array_key_exists($flag,$a)) {
+            if (!is_bool($a[$flag])) self::fail();$keys[]=$flag;
+        }
+        self::keys($a,$keys);
+        if (($a['complete']??false)&&($a['mode']!=='calculated'||!($a['displayed']??false))) self::fail();
         if (!in_array($a['mode'],['none','calculated','authoritative'],true) || !is_array($a['properties'])) self::fail();
         if ($a['mode']==='calculated' && $config['list']===null) self::fail();
         foreach($a['properties'] as $name=>$p) {
@@ -82,7 +87,7 @@ final class SchemaStudioReviewSource {
     private static function emptyResult(array $graph,$reason=null) {
         return ['graph'=>$graph,'issues'=>$reason===null?[]:[['reason'=>$reason]],'generated'=>0,'aggregateGenerated'=>false];
     }
-    public static function build(SchemaStudioResourceHelper $helper,$origin,array $graph,$subject,array $config,$evidence=null) {
+    public static function build(SchemaStudioResourceHelper $helper,$origin,array $graph,$subject,array $config,$evidence=null,bool $configured=false) {
         self::validate($config);
         if (!$config['enabled']) return self::emptyResult($graph);
         if (!$origin || !$helper->isPublic($origin)) return self::emptyResult([],'excluded_origin');
@@ -90,18 +95,26 @@ final class SchemaStudioReviewSource {
         foreach($graph as $node) if (($node['@id']??null)===$subject &&
             in_array($node['@type']??null,SchemaStudioReviewGraph::subjects(),true)) ++$matches;
         if ($matches!==1) return self::emptyResult($graph,'review_subject_unavailable');
-        if (!is_array($evidence) || ($evidence['origin']??null)!==(int)$origin->get('id') ||
+        // Only a trusted caller opts into configured selections. Existing unconfirmed drafts
+        // remain suppressed; a saved selection is an administrator declaration, not renderer proof.
+        $declared=$configured&&$evidence===null;
+        $display=$config['list']['selection']??null;
+        $aggregateDisplay=($config['aggregate']['displayed']??false)===true;
+        if ($declared&&$display===null&&!$aggregateDisplay) return self::emptyResult($graph,'review_visibility_unconfirmed');
+        if (!$declared && (!is_array($evidence) || ($evidence['origin']??null)!==(int)$origin->get('id') ||
             ($evidence['context']??null)!==$origin->get('context_key') ||
             ($evidence['subject']??null)!==$subject || ($evidence['digest']??null)!==self::digest($config) ||
             !is_bool($evidence['complete']??null) || !is_bool($evidence['aggregateVisible']??null) ||
             !self::evidenceKeys($evidence['eligible']??null) || !self::evidenceKeys($evidence['visible']??null) ||
-            array_diff($evidence['visible'],$evidence['eligible'])) return self::emptyResult($graph,'review_visibility_unconfirmed');
-        $list=$config['list'];$items=[];$members=[];$issues=[];$complete=$evidence['complete'];
-        if ($list!==null) {
+            array_diff($evidence['visible'],$evidence['eligible']))) return self::emptyResult($graph,'review_visibility_unconfirmed');
+        $list=$config['list'];$items=[];$members=[];$rawKeys=[];$issues=[];$complete=$declared?($config['aggregate']['complete']??false):$evidence['complete'];
+        // Calculated aggregate needs the full selected population; authoritative mode can
+        // read its own public origin fields without reading a hidden review list.
+        if ($list!==null&&(!$declared||$display!==null||($aggregateDisplay&&$config['aggregate']['mode']==='calculated'&&$complete))) {
             if ($list['source']==='migx') {
                 $selected=SchemaStudioMigxListSource::readRows($helper,$origin,$list['value'],$list['rowKey']??'MIGX_id');
                 foreach($selected['rows'] as $entry) {
-                    $key=self::rowKey($list,$entry['key']);$items[$key]=$entry['row'];
+                    $key=self::rowKey($list,$entry['key']);$items[$key]=$entry['row'];$rawKeys[$key]=$entry['key'];
                     $members[$key]=['kind'=>'migx','resource_id'=>(int)$origin->get('id'),'row'=>$entry['index']];
                 }
                 $issues=$selected['issues'];
@@ -115,6 +128,21 @@ final class SchemaStudioReviewSource {
                 }
             }
             if ($selected['truncated'] || count($items)!==$selected['found'] || $issues) $complete=false;
+            // A truncated selection cannot establish correct order/offset. Do not silently fill it.
+            if ($declared&&($selected['truncated']||($list['source']==='migx'&&$issues))) {
+                $items=[];$members=[];$rawKeys=[];$complete=false;
+            }
+        }
+        if ($declared) {
+            $visible=[];
+            try {
+                if ($display!==null) $visible=SchemaStudioConfiguredSelection::keys($items,$display,
+                    static function($item,$order){return $item->get($order);},$rawKeys);
+            } catch (Throwable $e) {$items=[];$visible=[];$members=[];$complete=false;$issues[]=['reason'=>'review_visibility_unconfirmed'];}
+            // Explicit row filtering is a display subset, not proof of a complete rating population.
+            if (isset($display['keys'])) $complete=false;
+            $evidence=['eligible'=>array_keys($items),'visible'=>$visible,'complete'=>$complete,
+                'aggregateVisible'=>$aggregateDisplay];
         }
         // Never treat arbitrary extra source rows as eligible for this subject.
         if (array_diff($evidence['eligible'],array_keys($items)) || array_diff(array_keys($items),$evidence['eligible'])) $complete=false;

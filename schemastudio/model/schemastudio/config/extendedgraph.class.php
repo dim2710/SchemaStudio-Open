@@ -80,7 +80,7 @@ final class SchemaStudioExtendedGraph {
      * request parameter. Evidence and Gallery reader are likewise trusted internal inputs. */
     public static function buildCandidate(SchemaStudioModxBase $modx,SchemaStudioResourceHelper $helper,$origin,
         array $config,DateTimeImmutable $now,DateTimeZone $zone,$profile=null,
-        array $reviewEvidence=[],?SchemaStudioGalleryReader $gallery=null) {
+        array $reviewEvidence=[],?SchemaStudioGalleryReader $gallery=null,bool $configuredSources=false) {
         $config=SchemaStudioConfigEnvelope::validate($config);
         $out=['graph'=>[],'diagnostics'=>[],'issues'=>[],'issueCount'=>0,'issuesTruncated'=>false,
             'listStats'=>[],'nextTransition'=>null,'previewOnly'=>true,'jsonBudgetOk'=>true];
@@ -117,7 +117,7 @@ final class SchemaStudioExtendedGraph {
         }
         $single=SchemaStudioSingletonGraph::build($helper,$origin,$graph,$extension['singletons']);
         $graph=$single['graph'];self::addIssues($out,'Singletons',$single['issues']);
-        $lists=SchemaStudioItemListGraph::build($helper,$origin,$config['instances']??[],$graph,$gallery);
+        $lists=SchemaStudioItemListGraph::build($helper,$origin,$config['instances']??[],$graph,$gallery,$configuredSources?$modx:null);
         $graph=array_merge($graph,$lists['graph']);$out['listStats']=$lists['stats'];
         self::addIssues($out,'ItemList',$lists['issues']);
         $out['issueCount']+=max(0,$lists['issueCount']-count($lists['issues']));
@@ -164,7 +164,7 @@ final class SchemaStudioExtendedGraph {
             if(self::countDefinitions($graph,$subject)!==1) {
                 self::addIssues($out,'Review',[['reason'=>'review_subject_ambiguous']]);continue;
             }
-            $review=SchemaStudioReviewSource::build($helper,$origin,$graph,$subject,$r['config'],$reviewEvidence[$r['subject']]??null);
+            $review=SchemaStudioReviewSource::build($helper,$origin,$graph,$subject,$r['config'],$reviewEvidence[$r['subject']]??null,$configuredSources);
             $graph=$review['graph'];
             $reviewIssues=[];foreach($review['issues'] as $issue) $reviewIssues[]=isset($issue['diagnostic_member'])?(['review_subject'=>$r['subject']]+$issue):$issue;
             self::addIssues($out,'Review',$reviewIssues);

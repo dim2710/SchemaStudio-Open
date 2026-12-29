@@ -9,7 +9,52 @@ if (PHP_SAPI !== 'cli' && (
     exit;
 }
 
-/** Storage contract for repeatable blocks. Not wired to persistence or graph generation yet. */
+/** Admin-declared display selection, not evidence that a page actually renders these rows.
+ * Bounded and source-specific. Never accept arbitrary SQL, sort fields or snippet options. */
+final class SchemaStudioConfiguredSelection {
+    public static function orders($source) {
+        if (in_array($source,['gallery','gallery-tv'],true)) return ['rank','id','createdon'];
+        if ($source==='migx') return ['source'];
+        return ['source','id','menuindex','publishedon'];
+    }
+    public static function validate($s,$source) {
+        $keys=['limit','offset','order','direction'];
+        if ($source==='migx'&&is_array($s)&&array_key_exists('keys',$s)) $keys[]='keys';
+        if (!is_array($s)||array_diff(array_keys($s),$keys)||array_diff($keys,array_keys($s))||
+            !is_int($s['limit'])||$s['limit']<0||$s['limit']>200||
+            !is_int($s['offset'])||$s['offset']<0||$s['offset']>199||
+            !in_array($s['order'],self::orders($source),true)||!in_array($s['direction'],['ASC','DESC'],true))
+            throw new InvalidArgumentException('SS028_INVALID_DISPLAY_SELECTION');
+        if (isset($s['keys'])) {
+            if (!is_array($s['keys'])||count($s['keys'])>200||array_keys($s['keys'])!==array_keys(array_values($s['keys'])))
+                throw new InvalidArgumentException('SS028_INVALID_DISPLAY_SELECTION');
+            foreach($s['keys'] as $key) if (!is_string($key)||!preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/D',$key))
+                throw new InvalidArgumentException('SS028_INVALID_DISPLAY_SELECTION');
+            if(count(array_unique($s['keys']))!==count($s['keys'])) throw new InvalidArgumentException('SS028_INVALID_DISPLAY_SELECTION');
+        } elseif(array_key_exists('keys',$s)) throw new InvalidArgumentException('SS028_INVALID_DISPLAY_SELECTION');
+        return $s;
+    }
+    /** Stable source order or explicit allowlisted numeric sort; deterministic tie by source position. */
+    public static function keys(array $items,array $s,callable $value,array $rawKeys=[]) {
+        $keys=array_keys($items);
+        if (isset($s['keys'])) {
+            $allowed=array_fill_keys($s['keys'],true);
+            $keys=array_values(array_filter($keys,static function($key)use($rawKeys,$allowed){return isset($rawKeys[$key])&&isset($allowed[$rawKeys[$key]]);}));
+        }
+        if ($s['order']!=='source') {
+            $positions=array_flip($keys);$values=[];
+            foreach($keys as $key) {
+                $v=$value($items[$key],$s['order']);
+                if (!is_int($v)&&!is_float($v)&&!(is_string($v)&&is_numeric($v))) throw new RuntimeException('SS028_DISPLAY_SORT_UNAVAILABLE');
+                $values[$key]=(float)$v;
+            }
+            usort($keys,static function($a,$b)use($positions,$values,$s){$cmp=$values[$a]<=>$values[$b];return $cmp===0?$positions[$a]<=>$positions[$b]:($s['direction']==='DESC'?-$cmp:$cmp);});
+        } elseif($s['direction']==='DESC') $keys=array_reverse($keys);
+        return array_slice($keys,$s['offset'],$s['limit']===0?null:$s['limit']);
+    }
+}
+
+/** Storage contract for repeatable blocks. */
 final class SchemaStudioInstanceConfig {
     const MAX_INSTANCES = 64;
     const MAX_PROPERTIES = 100;
@@ -53,12 +98,15 @@ final class SchemaStudioInstanceConfig {
     }
 
     private static function listSource($list, $itemType, $path) {
+        $keys=['source','value'];
         if (is_array($list) && ($list['source']??null)==='migx' && array_key_exists('rowKey',$list)) {
-            self::keys($list, ['source', 'value', 'rowKey'], $path);
-            self::keyName($list['rowKey'], $path . '.rowKey');
-        } else {
-            self::keys($list, ['source', 'value'], $path);
+            $keys[]='rowKey';self::keyName($list['rowKey'], $path . '.rowKey');
         }
+        if (is_array($list)&&array_key_exists('selection',$list)) {
+            if ($itemType!=='Review'&&!in_array($list['source']??null,['gallery','gallery-tv'],true)) self::fail($path.'.selection');
+            $keys[]='selection';SchemaStudioConfiguredSelection::validate($list['selection'],$list['source']??null);
+        }
+        self::keys($list,$keys,$path);
         $source = $list['source'];
         $value = $list['value'];
         self::text($value, 4000, $path . '.value');

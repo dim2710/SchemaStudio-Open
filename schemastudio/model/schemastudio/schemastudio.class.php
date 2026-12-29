@@ -182,7 +182,7 @@ class SchemaStudio {
             try {$profile=$this->_storedProfile($resource,$globalOverride,$preview);}
             catch (Throwable $e) {$this->diagnostics->warning('Global','Глобальный профиль недоступен. Исходный граф сохранён.');}
             $zone=new DateTimeZone(date_default_timezone_get());
-            $built=SchemaStudioExtendedGraph::buildCandidate($this->modx,$this->helper,$resource,$config,new DateTimeImmutable('now',$zone),$zone,$profile,[],null);
+            $built=SchemaStudioExtendedGraph::buildCandidate($this->modx,$this->helper,$resource,$config,new DateTimeImmutable('now',$zone),$zone,$profile,[],null,true);
             // Do not export internal issue provenance or unverified Gallery/Review evidence.
             return ['graph'=>$built['graph'],'diagnostics'=>array_merge($this->diagnostics->toArray(),$built['diagnostics'])];
         } catch (Throwable $e) {

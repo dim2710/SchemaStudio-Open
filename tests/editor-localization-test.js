@@ -5,11 +5,11 @@ const source=fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n');
 function region(a,b){const i=source.indexOf(a),j=source.indexOf(b,i);assert(i>=0&&j>i);assert.equal(source.indexOf(a,i+1),-1);return source.slice(i,j);}
 const itemCode=region(' // Repeatable ItemList drafts',' function diagnosticText('),priceCode=region('  // Extended Service price editor.',' // Singleton and page/link draft editors');
 const translateCode=source.match(/^ function cmpText\([^\r\n]*$/m)[0];
-function topic(lang){const dict=Object.create(null),text=fs.readFileSync(path.join(base,'schemastudio/lexicon',lang,'cmp.inc.php'),'utf8');for(const m of text.matchAll(/^\$_lang\['schemastudio\.cmp\.([a-z0-9_]+)'\] = '([^'\r\n]*)';$/gm)){assert(!Object.prototype.hasOwnProperty.call(dict,m[1]));dict[m[1]]=m[2];}assert.equal(Object.keys(dict).length,465);return dict;}
+function topic(lang){const dict=Object.create(null),text=fs.readFileSync(path.join(base,'schemastudio/lexicon',lang,'cmp.inc.php'),'utf8');for(const m of text.matchAll(/^\$_lang\['schemastudio\.cmp\.([a-z0-9_]+)'\] = '([^'\r\n]*)';$/gm)){assert(!Object.prototype.hasOwnProperty.call(dict,m[1]));dict[m[1]]=m[2];}assert.equal(Object.keys(dict).length,483);return dict;}
 const ru=topic('ru'),en=topic('en');
 let n=0;function ck(name,fn){fn();n++;console.log('PASS I18N-C '+name);}
 const allKeys=[...new Set([...(`${itemCode}\n${priceCode}`).matchAll(/cmpText\('([a-z0-9_]+)',/g)].map(m=>m[1]))];
-ck('every selected editor key is present in both real topics',()=>{assert.equal(allKeys.length,118);assert.deepEqual(Object.keys(ru),Object.keys(en));for(const k of allKeys){assert.equal(typeof ru[k],'string',k);assert.equal(typeof en[k],'string',k);assert(ru[k]&&en[k],k);}});
+ck('every selected editor key is present in both real topics',()=>{assert.equal(allKeys.length,132);assert.deepEqual(Object.keys(ru),Object.keys(en));for(const k of allKeys){assert.equal(typeof ru[k],'string',k);assert.equal(typeof en[k],'string',k);assert(ru[k]&&en[k],k);}});
 const deep=x=>JSON.parse(JSON.stringify(x));
 function el(tag,cls,text){return {tag,cls:cls||'',textContent:text===undefined?'':String(text),children:[],attrs:{},appendChild(n){this.children.push(n);},setAttribute(k,v){this.attrs[k]=String(v);},querySelector(sel){return sel==='input'?this.children.find(x=>x.tag==='input'):null;}};}
 function append(parent,...children){children.filter(Boolean).forEach(n=>parent.appendChild(n));return parent;}
