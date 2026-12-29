@@ -32,7 +32,7 @@ ilcheck($r['success']&&$r['object']['previewOnly']&&pvfind($r,$expectedId)['numb
 ilcheck($r['object']['listStats'][$product['id']]['generated']===1&&$r['object']['listStats'][$photo['id']]['generated']===0,'per-instance statistics and unverified Gallery omitted');
 $r=versionAction($pv,'export',$t+['config_json'=>json_encode($editor)]);ilcheck($r['success']&&$r['object']['file']===$file,'manager exports extended ItemList draft');
 $r=versionAction($pv,'import',$t+['config_json'=>json_encode($file)]);ilcheck($r['success']&&$r['object']['config']===$cfg&&!array_key_exists('revision',$r['object']),'manager imports ItemList draft without revision adoption');
-ilcheck(!versionAction($pv,'save',$t+['config_json'=>json_encode($editor),'revision'=>SchemaStudioVersionedStorage::read($pv,'template',7)['revision']])['success'],'extended persistence still gated');
+ilcheck(versionActivationSave($pv,$t,json_encode($editor),'template',7),'extended persistence follows release capability in isolated fixture');
 ilcheck($pv->versionDb->rows===$before&&$pv->versionDb->writes===$writes,'metadata and draft operations never write storage');
 unset($_SERVER['REQUEST_METHOD']);
 echo 'SS028 ITEMLIST MANAGER: PASS'.PHP_EOL;

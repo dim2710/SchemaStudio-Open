@@ -1,4 +1,4 @@
-# SchemaStudio 0.2.7-pl
+# SchemaStudio 0.2.8-pl
 
 Structured data and JSON-LD management for MODX Revolution.
 
@@ -6,7 +6,7 @@ Structured data and JSON-LD management for MODX Revolution.
 
 ## Status
 
-Version 0.2.7-pl. Test on a staging installation before production use.
+Version 0.2.8-pl, release candidate. Transport installation and upgrade acceptance is required before publication. Test on a staging installation before production use.
 
 ## Features
 
@@ -14,6 +14,9 @@ Version 0.2.7-pl. Test on a staging installation before production use.
 - Context-level structured data.
 - JSON-LD preview and diagnostics.
 - Automatic and manual output modes.
+- Independent ItemList instances, Product, SoftwareApplication, CreativeWork, global Person and additional page types.
+- Fixed/from/range service prices, optional tariffs, supported local Gallery and MIGX selections, Review and AggregateRating.
+- Russian and English manager interface, revision-aware saves and actionable diagnostics.
 
 ## Compatibility
 
@@ -40,6 +43,12 @@ Use the normal upgrade procedure when updating.
 - [Installation and recovery (English)](schemastudio/docs/install-recovery.en.md)
 - [Installation and recovery (Russian)](schemastudio/docs/install-recovery.md)
 - [Distribution verification](VERIFY.md)
+
+## Acknowledgements
+
+Thanks to [Alexander Palochkin (rumata-estor)](https://github.com/rumata-estor) ([ModStore author profile](https://modstore.pro/authors/rumataestor)) for testing, feedback and the mixed resource-selection optimization ([PR #2](https://github.com/dim2710/SchemaStudio-Open/pull/2), PERF-01).
+
+[Release notes](RELEASE-0.2.8.md)
 
 ## License
 

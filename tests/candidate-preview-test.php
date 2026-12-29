@@ -85,8 +85,16 @@ pvcheck(!versionAction($pv,'preview',$t+['config_json'=>'{broken'])['success'],'
 pvcheck($pv->versionDb->rows===$before&&$pv->versionDb->writes===$writes,'preview never mutates storage');
 $override=$draft;$override['enabled']=false;$state=$storage::save($pv,'resource',921,$override,$storage::read($pv,'resource',921)['revision']);
 $r=pv($pv,$g,$draftGlobal);pvcheck($r['success']&&$r['object']['graph']['@graph']===[],'disabled resource override prevents template fallback');
-pvcheck(!versionAction($pv,'save',$res+['config_json'=>json_encode($draft),'revision'=>$state['revision']])['success'],'extended manager save still gated');
-pvcheck(!versionAction($pv,'reset',$res+['revision'=>$state['revision']])['success'],'extended manager reset still gated');
+if (SchemaStudioActivation::ENABLED) {
+    $active=clone $pv;$active->versionDb=clone $pv->versionDb;
+    $savedActive=versionAction($active,'save',$res+['config_json'=>json_encode($draft),'revision'=>$state['revision']]);
+    pvcheck($savedActive['success']&&$savedActive['object']['config']===$draft&&$savedActive['object']['revision']!==$state['revision'],'extended manager save active');
+    $resetActive=versionAction($active,'reset',$res+['revision'=>$savedActive['object']['revision']]);
+    pvcheck($resetActive['success']&&!$resetActive['object']['exists'],'extended manager reset active');
+} else {
+    pvcheck(!versionAction($pv,'save',$res+['config_json'=>json_encode($draft),'revision'=>$state['revision']])['success'],'extended manager save still gated');
+    pvcheck(!versionAction($pv,'reset',$res+['revision'=>$state['revision']])['success'],'extended manager reset still gated');
+}
 $pv->versionDb->rows['resource'][921]['config_json']='{"version":"1.0","enabled":true,"blocks":[]}';
 pvcheck(!pv($pv,$g,$draftGlobal)['success'],'global preview does not migrate legacy page');
 unset($_SERVER['REQUEST_METHOD']);

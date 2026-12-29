@@ -127,5 +127,5 @@ $list=['source'=>'gallery','value'=>'1','selection'=>['limit'=>0,'offset'=>0,'or
 check(SchemaStudioGalleryReader::configured($p,$h,$origin,$list,$probe)===null&&$probe===1,'SS028 Gallery public call remains cross-context fail closed');
 $p=$newPreview();$deniedOrigin=new modResource(['id'=>801,'published'=>0]);$h=new SchemaStudioResourceHelper($p,false);$probe=null;
 check(SchemaStudioGalleryReader::configured($p,$h,$deniedOrigin,$list,$probe,true)===null&&$probe===1,'SS028 Gallery manager preview does not bypass public origin');
-check(SchemaStudioActivation::ENABLED===false,'SS028 release gate still disabled');
+check(SchemaStudioActivation::ENABLED===true,'SS028 release candidate gate enabled');
 echo 'SS028 CONFIGURED SOURCE PASS'.PHP_EOL;

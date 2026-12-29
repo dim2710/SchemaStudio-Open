@@ -36,7 +36,7 @@ $d=$c;$d['extension']['servicePricing']['tariffs']['source']='migx';$r=pv($pv,$t
 $d=$c;$d['extension']['servicePricing']['tariffs']['source']='resources';$d['extension']['servicePricing']['tariffs']['resources']['card']['properties']['price']=$map('manual','123 RUB');spcheck(!pv($pv,$t,$d)['success'],'cyclic tariff manual value rejected');
 $r=versionAction($pv,'export',$t+['config_json'=>$raw]);spcheck($r['success']&&$r['object']['file']===$file,'manager exports combined Service and ItemList draft');
 $r=versionAction($pv,'import',$t+['config_json'=>json_encode($file)]);spcheck($r['success']&&$r['object']['config']===SchemaStudioConfigEnvelope::decode($raw)&&!array_key_exists('revision',$r['object']),'manager imports combined draft without token adoption');
-spcheck(!versionAction($pv,'save',$t+['config_json'=>$raw,'revision'=>SchemaStudioVersionedStorage::read($pv,'template',7)['revision']])['success'],'extended persistence still gated');
+spcheck(versionActivationSave($pv,$t,$raw,'template',7),'extended persistence follows release capability in isolated fixture');
 spcheck($pv->versionDb->rows===$before&&$pv->versionDb->writes===$writes,'preview and draft transfer never write storage');
 unset($_SERVER['REQUEST_METHOD']);
 echo 'SS028 SERVICE CMP MANAGER: PASS'.PHP_EOL;

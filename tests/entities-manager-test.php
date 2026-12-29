@@ -35,7 +35,7 @@ encheck($r['success']&&pvfind($r,$u.'#product')===null&&!isset(pvfind($r,$u.'#we
 $d=$personCfg;$d['person']['properties']['name']=$map('tv','secret');encheck(!pv($pv,$g,$d)['success'],'global Person TV mapping rejected');
 $r=versionAction($pv,'export',$t+['config_json'=>json_encode($pageCfg)]);encheck($r['success']&&SchemaStudioConfigEnvelope::unpack(json_encode($r['object']['file']),'template')===$pageCfg,'page transfer preserves combined draft');
 $r=versionAction($pv,'import',$t+['config_json'=>$pageFile]);encheck($r['success']&&$r['object']['config']===$pageCfg&&!array_key_exists('revision',$r['object']),'page import never adopts revision');
-encheck(!versionAction($pv,'save',$t+['config_json'=>json_encode($pageCfg),'revision'=>SchemaStudioVersionedStorage::read($pv,'template',7)['revision']])['success'],'extended page persistence still gated');
+encheck(versionActivationSave($pv,$t,json_encode($pageCfg),'template',7),'extended persistence follows release capability in isolated fixture');
 encheck($pv->versionDb->rows===$before&&$pv->versionDb->writes===$writes,'page candidate and transfer do not write');
 // Fresh isolated fake storage with an effective modern page for global candidate preview.
 $entityModx=new VersionedProcessorModx();$entityModx->versionDb=new VersionedDb();$entityModx->resources=$pv->resources;$entityModx->resource=$pv->resources[0];$entityModx->settings=$pv->settings;$entityModx->user=versionUser(true,true);
@@ -48,7 +48,7 @@ encheck((pvfind($r,$u.'#softwareapplication')['author']??null)===['@id'=>$person
 $bad=$g;$bad['context_key']='other';encheck(!pv($entityModx,$bad,$personCfg)['success'],'cross-context Person preview rejected');
 $r=versionAction($entityModx,'export',$g+['config_json'=>json_encode($personCfg)]);encheck($r['success']&&SchemaStudioGlobalEnvelope::unpack(json_encode($r['object']['file']))===$personCfg,'Person draft export');
 $r=versionAction($entityModx,'import',$g+['config_json'=>$personFile]);encheck($r['success']&&$r['object']['config']===$personCfg&&!array_key_exists('revision',$r['object']),'Person draft import without revision');
-encheck(!versionAction($entityModx,'save',$g+['config_json'=>json_encode($personCfg),'revision'=>SchemaStudioVersionedStorage::read($entityModx,'global','web')['revision']])['success'],'extended global persistence still gated');
+encheck(versionActivationSave($entityModx,$g,json_encode($personCfg),'global','web'),'extended persistence follows release capability in isolated fixture');
 encheck($entityModx->versionDb->rows===$before&&$entityModx->versionDb->writes===$writes,'global candidate and transfer do not write');
 unset($_SERVER['REQUEST_METHOD']);
 echo 'SS028 ENTITIES CMP MANAGER: PASS'.PHP_EOL;

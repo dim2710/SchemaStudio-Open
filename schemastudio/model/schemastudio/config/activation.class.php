@@ -7,5 +7,5 @@ if (PHP_SAPI !== 'cli' && (!defined('MODX_CORE_PATH') ||
 /** Release gate, not a system setting or request option. Change only after
  * native HTTP/cache/visibility acceptance of the integrated candidate. */
 final class SchemaStudioActivation {
-    const ENABLED = false;
+    const ENABLED = true;
 }

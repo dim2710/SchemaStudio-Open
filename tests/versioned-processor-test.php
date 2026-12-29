@@ -20,6 +20,17 @@ final class VersionedProcessorModx extends modX {
     function log($level,$message) {}
 }
 function versionAction($m,$op,$params=[]) {return action($m,'versioned_'.$op,$params);}
+// Use a separate in-memory database to exercise persistence without modifying the draft fixture.
+function versionActivationSave($m,$target,$json,$scope,$key) {
+    $active=clone $m;$active->versionDb=clone $m->versionDb;
+    $before=SchemaStudioVersionedStorage::read($active,$scope,$key);
+    $writes=$active->versionDb->writes;$rows=$active->versionDb->rows;
+    $response=versionAction($active,'save',$target+['config_json'=>$json,'revision'=>$before['revision']]);
+    if (!SchemaStudioActivation::ENABLED) return !$response['success']&&$active->versionDb->writes===$writes&&$active->versionDb->rows===$rows;
+    $expected=$scope==='global'?SchemaStudioGlobalEnvelope::decode($json):SchemaStudioConfigEnvelope::decode($json);
+    $after=SchemaStudioVersionedStorage::read($active,$scope,$key);
+    return $response['success']&&$after['exists']&&$after['config']===$expected&&$response['object']['revision']===$after['revision']&&$active->versionDb->writes===$writes+($before['exists']&&$before['config']===$expected?0:1);
+}
 function versionUser($sudo,$mgr) {return new class($sudo,$mgr) {
     private $sudo,$mgr;
     function __construct($s,$m) {$this->sudo=$s;$this->mgr=$m;}
@@ -77,8 +88,17 @@ foreach([[$t,$page,1],[$t,$extended,2],[$global,$gp,1],[$global,$extendedGlobal,
     $r=versionAction($x,'import',$target+['config_json'=>json_encode($r['object']['file'])]);
     vcheck($r['success']&&$r['object']['config']===$draft&&!isset($r['object']['revision']),'import draft '.$i);
 }
-vcheck(!versionAction($x,'save',$t+['config_json'=>json_encode($extended),'revision'=>$b['revision']])['success'],'extended page activation blocked');
-vcheck(!versionAction($x,'save',$global+['config_json'=>json_encode($extendedGlobal),'revision'=>$gb['revision']])['success'],'extended global activation blocked');
+if (SchemaStudioActivation::ENABLED) {
+    $active=clone $x;$active->versionDb=clone $x->versionDb;
+    $savedPage=versionAction($active,'save',$t+['config_json'=>json_encode($extended),'revision'=>$b['revision']]);
+    $savedGlobal=versionAction($active,'save',$global+['config_json'=>json_encode($extendedGlobal),'revision'=>$gb['revision']]);
+    vcheck($savedPage['success']&&$savedPage['object']['config']===$extended&&$savedPage['object']['revision']!==$b['revision'],'extended page activation accepted');
+    vcheck($savedGlobal['success']&&$savedGlobal['object']['config']===$extendedGlobal&&$savedGlobal['object']['revision']!==$gb['revision'],'extended global activation accepted');
+    vcheck($active->versionDb->writes===$writes+2,'activated saves each write once');
+} else {
+    vcheck(!versionAction($x,'save',$t+['config_json'=>json_encode($extended),'revision'=>$b['revision']])['success'],'extended page activation blocked');
+    vcheck(!versionAction($x,'save',$global+['config_json'=>json_encode($extendedGlobal),'revision'=>$gb['revision']])['success'],'extended global activation blocked');
+}
 vcheck(!versionAction($x,'import',$t+['config_json'=>'{broken'])['success'],'malformed draft denied');
 vcheck($x->versionDb->rows===$before&&$x->versionDb->writes===$writes,'draft transfer and rejected saves no writes');
 // Seed an extended row using the internal API, not a manager activation.
@@ -86,7 +106,11 @@ $z=SchemaStudioVersionedStorage::read($x,'resource',21);
 $z=SchemaStudioVersionedStorage::save($x,'resource',21,$extended,$z['revision']);
 $r=versionAction($x,'read',$resource);vcheck($r['success']&&$r['object']['config']===$extended,'extended stored row read');
 $before=$x->versionDb->rows;$writes=$x->versionDb->writes;
-vcheck(!versionAction($x,'reset',$resource+['revision'=>$z['revision']])['success'],'extended reset blocked before activation');
+if (SchemaStudioActivation::ENABLED) {
+    $active=clone $x;$active->versionDb=clone $x->versionDb;
+    $resetActive=versionAction($active,'reset',$resource+['revision'=>$z['revision']]);
+    vcheck($resetActive['success']&&!$resetActive['object']['exists']&&!isset($active->versionDb->rows['resource'][21]),'extended reset accepted after activation');
+} else vcheck(!versionAction($x,'reset',$resource+['revision'=>$z['revision']])['success'],'extended reset blocked before activation');
 vcheck(!versionAction($x,'save',$resource+['revision'=>$z['revision'],'config_json'=>json_encode($page)])['success'],'extended downgrade blocked');
 vcheck($x->versionDb->rows===$before&&$x->versionDb->writes===$writes,'extended row unchanged');
 // Editor bootstrap must associate metadata with the very same stored snapshot.

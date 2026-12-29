@@ -42,7 +42,7 @@ rvcheck(pv($rv,$target,$text)['success'],'text-only review draft accepted');
 $bad=$reviewCfg;$bad['extension']['reviews'][0]['config']['complete']=true;rvcheck(!pv($rv,$target,$bad)['success'],'saved visibility evidence rejected');
 $r=versionAction($rv,'export',$target+['config_json'=>json_encode($reviewCfg)]);rvcheck($r['success']&&SchemaStudioConfigEnvelope::unpack(json_encode($r['object']['file']),'template')===$reviewCfg,'full review export roundtrip');
 $r=versionAction($rv,'import',$target+['config_json'=>$reviewFile]);rvcheck($r['success']&&$r['object']['config']===$reviewCfg&&!array_key_exists('revision',$r['object']),'import remains unsaved without revision');
-rvcheck(!versionAction($rv,'save',$target+['config_json'=>json_encode($reviewCfg),'revision'=>SchemaStudioVersionedStorage::read($rv,'template',7)['revision']])['success'],'extended persistence still gated');
+rvcheck(versionActivationSave($rv,$target,json_encode($reviewCfg),'template',7),'extended persistence follows release capability in isolated fixture');
 rvcheck($rv->versionDb->rows===$before&&$rv->versionDb->writes===$writes,'preview and draft transfer never write');
 unset($_SERVER['REQUEST_METHOD']);
 echo 'SS028 REVIEW CMP MANAGER: PASS'.PHP_EOL;
