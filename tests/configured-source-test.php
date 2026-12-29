@@ -80,5 +80,52 @@ check($galleryDb->sql==='SELECT COUNT(*) FROM `modx_gallery_album_items` WHERE `
 $galleryDb=new SS028GalleryCountModx();$galleryDb->countResult='0';check($readLinks($galleryDb)===[]&&$galleryDb->queryCount===0,'SS028 empty album is verified without collection');
 foreach(['0','200',200] as $n){$db=new SS028GalleryCountModx();$db->countResult=$n;$db->rows=array_fill(0,(int)$n,1);check(count($readLinks($db))===(int)$n,'SS028 valid Gallery count boundary '.$n);}
 foreach([['countResult',false],['countResult',''],['countResult','03'],['countResult',-1],['countResult','1e2'],['countResult',201],['countResult','9999999999'],['countResult',3.0],['countResult',null],['state','42000'],['executeOK',false],['prepareOK',false],['table','bad table'],['table','`a`;DROP TABLE x'],['queryOK',false],['collectionOK',false],['rows',[]],['rows',[1,2]],['rows',[1,2,3,4]]] as [$k,$v]){$db=new SS028GalleryCountModx();$db->$k=$v;check($readLinks($db)===null,'SS028 incomplete or failed Gallery membership '.$k);}
+// Cross-context preview is opt-in and compares native system + target-context options.
+if(!defined('MODX_BASE_PATH'))define('MODX_BASE_PATH',dirname(__DIR__).'/');
+if(!defined('MODX_BASE_URL'))define('MODX_BASE_URL','/');
+class SS028PreviewContext {
+    public $config=[],$key;
+    function __construct($key){$this->key=$key;}
+    function get($name){return $name==='key'?$this->key:null;}
+    function checkPolicy($name){return $name==='load';}
+}
+class SS028PreviewUser {
+    public $sudo=true,$mgr=true;
+    function get($key){return $key==='sudo'?$this->sudo:null;}
+    function hasSessionContext($key){return $key==='mgr'&&$this->mgr;}
+}
+class SS028PreviewModx extends modX {
+    public $context,$target,$_systemConfig=['site_url'=>'https://example.test/'],$active=[],$resourceUrl='https://example.test/801/';
+    function getContext($key){return $this->target;}
+    function getOption($name,$options=null,$default=null){return $this->active[$name]??$this->_systemConfig[$name]??$default;}
+    function makeUrl($id,$a='',$b='',$c=''){return $this->resourceUrl;}
+}
+$previewSiteMethod=new ReflectionMethod('SchemaStudioGalleryReader','previewSite');$previewSiteMethod->setAccessible(true);
+$newPreview=static function(){ $m=new SS028PreviewModx();$m->context=new SS028PreviewContext('mgr');$m->target=new SS028PreviewContext('web');$m->user=new SS028PreviewUser();return $m;};
+$previewSite=static function($m)use($previewSiteMethod,$origin){$helper=new SchemaStudioResourceHelper($m,false);$probe=null;return $previewSiteMethod->invokeArgs(null,[$m,$helper,$origin,&$probe]);};
+$p=$newPreview();$before=serialize([$p->context,$p->target,$p->user,$p->_systemConfig,$p->active]);check($previewSite($p)==='https://example.test/'&&serialize([$p->context,$p->target,$p->user,$p->_systemConfig,$p->active])===$before,'SS028 Gallery manager preview matching local context, no mutation');
+foreach(['base_path','base_url','core_path','assets_path','assets_url','gallery.core_path','gallery.mediaSource','gallery.files_path','gallery.files_url'] as $name){
+    $p=$newPreview();$p->active[$name]='manager-only';check($previewSite($p)===null,'SS028 Gallery preview rejects manager override '.$name);
+    $p=$newPreview();$p->target->config[$name]='different-public';check($previewSite($p)===null,'SS028 Gallery preview rejects context mismatch '.$name);
+}
+$p=$newPreview();$p->_systemConfig['gallery.mediaSource']=1;$p->target->config['gallery.mediaSource']='1';check($previewSite($p)==='https://example.test/','SS028 Gallery preview scalar native numeric parity');
+foreach(['https://other.test/','http://example.test/','https://example.test:444/','https://example.test/subdir/','https://example.test/?x=1','https://example.test/#x','file:///root',''] as $site){$p=$newPreview();$p->target->config['site_url']=$site;check($previewSite($p)===null,'SS028 Gallery preview rejects different or invalid public site');}
+$p=$newPreview();$p->active['site_url']='https://manager.test/';check($previewSite($p)===null,'SS028 Gallery preview rejects different manager host');
+$p=$newPreview();$p->resourceUrl='https://other.test/801/';check($previewSite($p)===null,'SS028 Gallery preview rejects different resource host');
+$p=$newPreview();$p->target=null;check($previewSite($p)===null,'SS028 Gallery preview rejects missing target context');
+$p=$newPreview();$p->target->key='other';check($previewSite($p)===null,'SS028 Gallery preview rejects wrong target context');
+$p=$newPreview();$p->target->config=null;check($previewSite($p)===null,'SS028 Gallery preview rejects unavailable target config');
+$p=$newPreview();$p->_systemConfig=null;check($previewSite($p)===null,'SS028 Gallery preview rejects unavailable system config');
+$p=$newPreview();$p->context->key='other';check($previewSite($p)===null,'SS028 Gallery preview rejects non-manager cross-context caller');
+$p=$newPreview();$p->user=null;check($previewSite($p)===null,'SS028 Gallery preview requires manager user');
+$p=$newPreview();$p->user->sudo=false;check($previewSite($p)===null,'SS028 Gallery preview requires authorized sudo');
+$p=$newPreview();$p->user->mgr=false;check($previewSite($p)===null,'SS028 Gallery preview requires manager session');
+$p=$newPreview();$p->target->config['base_path']=[];check($previewSite($p)===null,'SS028 Gallery preview rejects nonscalar path');
+// A manager session is not an implicit authorization to cross contexts in public generation.
+$p=$newPreview();$p->resources=[$origin];$h=new SchemaStudioResourceHelper($p,false);$probe=null;
+$list=['source'=>'gallery','value'=>'1','selection'=>['limit'=>0,'offset'=>0,'order'=>'rank','direction'=>'ASC']];
+check(SchemaStudioGalleryReader::configured($p,$h,$origin,$list,$probe)===null&&$probe===1,'SS028 Gallery public call remains cross-context fail closed');
+$p=$newPreview();$deniedOrigin=new modResource(['id'=>801,'published'=>0]);$h=new SchemaStudioResourceHelper($p,false);$probe=null;
+check(SchemaStudioGalleryReader::configured($p,$h,$deniedOrigin,$list,$probe,true)===null&&$probe===1,'SS028 Gallery manager preview does not bypass public origin');
 check(SchemaStudioActivation::ENABLED===false,'SS028 release gate still disabled');
 echo 'SS028 CONFIGURED SOURCE PASS'.PHP_EOL;

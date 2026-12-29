@@ -63,7 +63,7 @@ final class SchemaStudioItemListGraph {
         return is_string($name) && $name!=='' && strpos($name,'[[')===false &&
             strpos($name,']]')===false && !preg_match('/^\s*@[a-z]/i',$name)?$name:null;
     }
-    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instances,array $legacyGraph=[],?SchemaStudioGalleryReader $gallery=null,?SchemaStudioModxBase $configuredModx=null) {
+    public static function build(SchemaStudioResourceHelper $helper,$origin,array $instances,array $legacyGraph=[],?SchemaStudioGalleryReader $gallery=null,?SchemaStudioModxBase $configuredModx=null,bool $managerPreview=false) {
         $instances=SchemaStudioInstanceConfig::validate($instances,SchemaStudioPropertyRegistry::instanceSources(),SchemaStudioPropertyRegistry::resourceFields());
         $out=['graph'=>[],'stats'=>[],'issues'=>[],'issueCount'=>0,'issuesTruncated'=>false,'examined'=>0];
         if(!$origin || !$helper->isPublic($origin)) {
@@ -101,7 +101,9 @@ final class SchemaStudioItemListGraph {
                 foreach($selection['issues'] as $issue) self::issue($out,$key,$issue);
             } elseif(in_array($source,['gallery','gallery-tv'],true)) {
                 $reader=$gallery;
-                if ($reader===null&&$configuredModx!==null) $reader=SchemaStudioGalleryReader::configured($configuredModx,$helper,$origin,$instance['list']);
+                if ($reader===null&&$configuredModx!==null) {
+                    $probe=null;$reader=SchemaStudioGalleryReader::configured($configuredModx,$helper,$origin,$instance['list'],$probe,$managerPreview);
+                }
                 $selection=SchemaStudioGalleryListSource::build($helper,$origin,$instance,$reader,$members);
                 // Configured selection may scan up to 200 membership rows even if display limit is small.
                 if ($gallery===null&&$configuredModx!==null) $out['examined']+=SchemaStudioResourceHelper::MAX_CANDIDATES-min(SchemaStudioResourceHelper::MAX_CANDIDATES,$selection['found']);

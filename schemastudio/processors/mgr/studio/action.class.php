@@ -246,7 +246,7 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
         $profile=['context'=>$context,'config'=>$global,'settings'=>$settings];
         // Use the server's configured timezone; native cache/timezone parity is a later gate.
         $zone=new DateTimeZone(date_default_timezone_get());$now=new DateTimeImmutable('now',$zone);
-        $result=SchemaStudioExtendedGraph::buildCandidate($m,$helper,$origin,$page,$now,$zone,$profile,[],null,true);
+        $result=SchemaStudioExtendedGraph::buildCandidate($m,$helper,$origin,$page,$now,$zone,$profile,[],null,true,true);
         $projection=new SchemaStudioManagerDiagnostics($m,$helper,$origin,$page);
         $diagnostics=array_map([$projection,'diagnostic'],array_slice($result['diagnostics'],0,500));
         $issues=array_map([$projection,'issue'],array_slice($result['issues'],0,500));

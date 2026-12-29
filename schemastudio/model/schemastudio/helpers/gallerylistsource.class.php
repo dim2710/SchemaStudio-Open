@@ -22,7 +22,7 @@ final class SchemaStudioGalleryReader {
     /** Standard Gallery 2.0.5 local public file source only. The administrator declares
      * the display selection; no claim that custom page templates have been inspected.
      * Never invoke Gallery snippets, connector, phpThumb or a custom media source. */
-    public static function configured(SchemaStudioModxBase $m,SchemaStudioResourceHelper $helper,$origin,array $list,?int &$probe=null) {
+    public static function configured(SchemaStudioModxBase $m,SchemaStudioResourceHelper $helper,$origin,array $list,?int &$probe=null,bool $managerPreview=false) {
         try {
             $probe=1;
             if (!isset($list['selection'])||!$helper->isPublic($origin)) return null;
@@ -30,9 +30,13 @@ final class SchemaStudioGalleryReader {
             $value=$list['source']==='gallery-tv'?$helper->tvValue($origin,$list['value']):$list['value'];
             $id=self::id(is_string($value)?trim($value):$value);if ($id===null) return null;
             $context=$origin->get('context_key');
-            // Avoid resolving filesystem/URL settings from another context (e.g. manager preview).
-            // For a preview use the actual origin's web context only if context settings match.
-            if (!isset($m->context)||$m->context->get('key')!==$context) return null;
+            $previewSite=null;
+            if (!isset($m->context)) return null;
+            if ($m->context->get('key')!==$context) {
+                if (!$managerPreview) return null;
+                $previewSite=self::previewSite($m,$helper,$origin,$probe);
+                if ($previewSite===null) return null;
+            }
             $probe=2;
             $packageClass=SchemaStudioModxCompat::is3()?'MODX\\Revolution\\Transport\\modTransportPackage':'transport.modTransportPackage';
             $package=$m->getObject($packageClass,['signature'=>'gallery-2.0.5-pl']);
@@ -81,7 +85,7 @@ final class SchemaStudioGalleryReader {
             if (realpath($path)!==$path||($path!==$root.'/assets/gallery'&&strpos($path,$root.'/assets/gallery/')!==0)||is_link($path)) return null;
             $relative=substr($path,strlen($root)+1).'/';
             if (!preg_match('~\Aassets/(?:[A-Za-z0-9_-]+/)+\z~D',$relative)||$filesUrl!==$baseUrl.$relative) return null;
-            $site=SchemaStudioGlobalGraph::url($helper->siteUrl());$parts=$site===null?null:parse_url($site);
+            $site=SchemaStudioGlobalGraph::url($previewSite??$helper->siteUrl());$parts=$site===null?null:parse_url($site);
             if (!$parts||isset($parts['query'])||isset($parts['fragment'])) return null;
             $host=$parts['scheme'].'://'.$parts['host'].(isset($parts['port'])?':'.$parts['port']:'');
             $probe=7;
@@ -119,6 +123,46 @@ final class SchemaStudioGalleryReader {
             $probe=10;
             return new self($m,(int)$origin->get('id'),$context,[$id=>$visible]);
         } catch (Throwable $e) {return null;}
+    }
+    /** Cross-context access is limited to the authorized internal CMP preview.
+     * MODX initializes a context from system config + that context's prepared config.
+     * Compare every option consumed by the exact Gallery file/path methods; do not
+     * inherit manager/user overrides or switch the native context/session. A different
+     * public host, custom media/path setting, or unavailable config remains fail closed. */
+    private static function previewSite(SchemaStudioModxBase $m,SchemaStudioResourceHelper $helper,$origin,?int &$probe): ?string {
+        $probe=11;
+        if (!isset($m->context,$m->user)||$m->context->get('key')!=='mgr'||!$m->user->get('sudo')||!$m->user->hasSessionContext('mgr')) return null;
+        $key=$origin->get('context_key');$target=$m->getContext($key);
+        $probe=12;
+        if (!$target||$target->get('key')!==$key||!is_array($target->config??null)||!is_array($m->_systemConfig??null)) return null;
+        $options=array_replace($m->_systemConfig,$target->config);
+        $probe=13;
+        $defaults=['base_path'=>MODX_BASE_PATH,'base_url'=>MODX_BASE_URL,'core_path'=>MODX_CORE_PATH,
+            'assets_path'=>MODX_BASE_PATH.'assets/','assets_url'=>MODX_BASE_URL.'assets/',
+            'gallery.core_path'=>rtrim(MODX_CORE_PATH,'/\\').'/components/gallery/',
+            'gallery.mediaSource'=>1];
+        $basePath=$options['base_path']??MODX_BASE_PATH;$baseUrl=$options['base_url']??MODX_BASE_URL;
+        if (!is_string($basePath)||!is_string($baseUrl)) return null;
+        $defaults['gallery.files_path']=$basePath.'assets/gallery/';
+        $defaults['gallery.files_url']=$baseUrl.'assets/gallery/';
+        $probe=19;
+        foreach($defaults as $name=>$default) {
+            ++$probe;
+            $value=array_key_exists($name,$options)?$options[$name]:$default;
+            $active=$m->getOption($name,null,$default);
+            if ((!is_string($value)&&!is_int($value))||(!is_string($active)&&!is_int($active))||(string)$value!==(string)$active) return null;
+        }
+        $probe=14;
+        $site=SchemaStudioGlobalGraph::url($options['site_url']??'');
+        $current=SchemaStudioGlobalGraph::url($helper->siteUrl());
+        $resource=SchemaStudioGlobalGraph::url($helper->makeUrl($origin->get('id')));
+        if ($site===null||$current===null||$resource===null) return null;
+        $p=parse_url($site);$c=parse_url($current);$r=parse_url($resource);
+        if (!$p||!$c||!$r||isset($p['query'])||isset($p['fragment'])||!in_array($p['path']??'', ['', '/'],true)) return null;
+        $authority=static function($url){return [$url['scheme']??null,strtolower($url['host']??''),$url['port']??(($url['scheme']??'')==='https'?443:80)];};
+        $probe=15;
+        if ($authority($p)!==$authority($c)||$authority($p)!==$authority($r)) return null;
+        return $site;
     }
     /** Distinguish an empty album from a failed or incomplete native collection read.
      * MySQL 8 reserves RANK; xPDO appends sort expressions verbatim. */
