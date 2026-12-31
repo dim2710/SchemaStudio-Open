@@ -220,16 +220,16 @@ class SchemaStudioResourceHelper {
      */
     private $_tvDefinitions = array();
     private $_tvAssignments = array();
-    public function tvValue(SchemaStudioResourceBase $resource, $name) {
+    public function tvValue(SchemaStudioResourceBase $resource, $name, bool $asUrl = false) {
         if (!is_string($name) || !preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D', $name)) return null;
         try {
-            return $this->_readTvValue($resource, $name);
+            return $this->_readTvValue($resource, $name, $asUrl);
         } catch (\Throwable $e) {
             return null;
         }
     }
 
-    private function _readTvValue(SchemaStudioResourceBase $resource, $name) {
+    private function _readTvValue(SchemaStudioResourceBase $resource, $name, bool $asUrl) {
         if (!array_key_exists($name, $this->_tvDefinitions)) {
             $this->_tvDefinitions[$name] = $this->modx->getObject(SchemaStudioModxCompat::model('modTemplateVar'), array('name'=>$name));
         }
@@ -251,10 +251,187 @@ class SchemaStudioResourceHelper {
         $raw = (string)$raw;
         // Do not publish dynamic instructions or attempt to resolve them.
         if (preg_match('//u', $raw)!==1 || preg_match('/^\s*@[a-z]/i', $raw) || strpos($raw, '[[')!==false) return null;
+        if ($asUrl && trim($raw)!=='' && in_array($tv->get('type'), ['image','file'], true)) {
+            return $this->_mediaTvUrl($resource, $tvId, $raw);
+        }
         return $raw;
     }
 
-    public function fieldValue(SchemaStudioResourceBase $resource, $fieldList, $fallback = '') {
+    /** Read only the explicit assignment for this TV/context, not MODX's rendered
+     * TV or media-source cache (which can initialize arbitrary drivers/plugins).
+     * Native modMediaSource::findPolicy in MODX 2/3 scopes file-manager policy
+     * to mgr. Only during matching public-context rendering may an exact mgr
+     * user-group row be ignored for a literal URL. All other/unknown scopes,
+     * principals and manager previews retain the conservative denial policy.
+     * No assignment means native literal output; a broken assignment fails closed. */
+    private $_mediaTvSources = [];
+    private function _mediaTvSource(int $tvId, string $context): ?array {
+        $m=$this->modx;
+        $public=!$this->_managerPreview && $context!=='' && $context!=='mgr' &&
+            isset($m->context) && $m->context->get('key')===$context;
+        $key=$context.':'.$tvId.':'.($public?'public':'restricted');
+        if (array_key_exists($key,$this->_mediaTvSources)) return $this->_mediaTvSources[$key];
+        $prefix=SchemaStudioModxCompat::is3()?'MODX\\Revolution\\Sources\\':'sources.';
+        $element=$m->getTableName($prefix.'modMediaSourceElement');
+        $source=$m->getTableName($prefix.'modMediaSource');
+        $access=$m->getTableName($prefix.'modAccessMediaSource');
+        foreach ([$element,$source,$access] as $table) {
+            if (!is_string($table)||!preg_match('/\A(?:`[A-Za-z0-9_]+`|[A-Za-z0-9_]+)\z/D',$table)) return null;
+        }
+        $params=[':tv'=>$tvId,':class'=>SchemaStudioModxCompat::model('modTemplateVar'),':context'=>$context];
+        $aclScope='';
+        if ($public) {
+            // Exact byte comparison; NULL, blank, unknown and non-native rows
+            // remain restrictive. Do not initialize a media driver or grant ACL.
+            $aclScope=" AND (A.context_key IS NULL OR BINARY A.context_key<>BINARY 'mgr' OR A.principal_class IS NULL OR BINARY A.principal_class<>BINARY :mediaPrincipal)";
+            $params[':mediaPrincipal']=SchemaStudioModxCompat::model('modUserGroup');
+        }
+        $rows=$this->_readAclRows(
+            "SELECT E.source,M.class_key,CASE WHEN OCTET_LENGTH(M.properties)>65536 THEN 'invalid' ELSE M.properties END AS properties,(SELECT COUNT(*) FROM {$access} A WHERE A.target=E.source{$aclScope}) AS acl_count
+             FROM {$element} E LEFT JOIN {$source} M ON M.id=E.source
+             WHERE E.object=:tv AND BINARY E.object_class=BINARY :class AND BINARY E.context_key=BINARY :context LIMIT 2",
+            $params
+        );
+        if ($rows===null||count($rows)>1) return $this->_mediaTvSources[$key]=null;
+        if (!$rows) return $this->_mediaTvSources[$key]=[];
+        $row=$rows[0];
+        $classes=SchemaStudioModxCompat::is3()?['MODX\\Revolution\\Sources\\modFileMediaSource']:['sources.modFileMediaSource','modFileMediaSource'];
+        if (!ctype_digit((string)($row['source']??''))||(int)$row['source']<=0||
+            !in_array($row['class_key']??null,$classes,true)||!in_array($row['acl_count']??null,[0,'0'],true)||
+            !array_key_exists('properties',$row)) return $this->_mediaTvSources[$key]=null;
+        $props=self::decodeMediaProperties($row['properties']);
+        if ($props===null) return $this->_mediaTvSources[$key]=null;
+        foreach (array_keys($props) as $property) if (!is_string($property)) return $this->_mediaTvSources[$key]=null;
+        $values=['baseUrl'=>'','baseUrlRelative'=>true,'visibility'=>'public'];
+        foreach ($values as $name=>$default) {
+            if (!array_key_exists($name,$props)) continue;
+            if (!is_array($props[$name])||!array_key_exists('value',$props[$name])) return $this->_mediaTvSources[$key]=null;
+            $values[$name]=$props[$name]['value'];
+        }
+        if (!is_string($values['baseUrl'])||!in_array($values['baseUrlRelative'],[true,false,1,0,'1','0','true','false'],true)||
+            $values['visibility']!=='public') return $this->_mediaTvSources[$key]=null;
+        return $this->_mediaTvSources[$key]=$values;
+    }
+
+    private function _mediaSite(string $context): ?string {
+        $m=$this->modx;
+        if (isset($m->context)&&$m->context->get('key')===$context) {
+            $site=$this->siteUrl();
+        } else {
+            // Resolve the target context without switching the native context/session.
+            $ctx=$m->getContext($context);
+            if (!$ctx||$ctx->get('key')!==$context||!is_array($ctx->config??null)||!is_array($m->_systemConfig??null)) return null;
+            $options=array_replace($m->_systemConfig,$ctx->config);
+            $site=$options['site_url']??null;
+        }
+        $url=SchemaStudioGlobalGraph::url($site);
+        if ($url===null||parse_url($url,PHP_URL_QUERY)!==null||parse_url($url,PHP_URL_FRAGMENT)!==null) return null;
+        return rtrim($url,'/').'/';
+    }
+
+    private static function _mediaPathSafe(string $value): bool {
+        if (strlen($value)>10000||preg_match('//u',$value)!==1||preg_match('~[\x00-\x20<>"\x27\\\\]~',$value)||
+            strpos($value,'[[')!==false||strpos($value,']]')!==false||strpbrk($value,'{}')!==false||preg_match('/^@[a-z]/i',$value)) return false;
+        $path=parse_url($value,PHP_URL_PATH);
+        if (!is_string($path)||$path==='') return false;
+        // Do not turn traversal or encoded path separators into a public URL.
+        for($i=0;$i<3;$i++) {
+            if (preg_match('~(?:^|/)\.{1,2}(?:/|$)|[\x00-\x1f\x7f\\\\]|%(?:2f|5c)~i',$path)) return false;
+            $next=rawurldecode($path);if ($next===$path) return true;$path=$next;
+        }
+        return false;
+    }
+
+    private function _mediaTvUrl(SchemaStudioResourceBase $resource,int $tvId,string $raw): ?string {
+        $context=$resource->get('context_key');
+        if (!is_string($context)||$context===''||$context==='mgr') return null;
+        $source=$this->_mediaTvSource($tvId,$context);
+        if ($source===null) return null;
+        if (!$source) return $raw; // no native assignment in this context
+        $base=$source['baseUrl'];
+        $value=html_entity_decode(trim($raw),ENT_QUOTES,'UTF-8');
+        if (!self::_mediaPathSafe($value)||html_entity_decode($value,ENT_QUOTES,'UTF-8')!==$value) return null;
+        // Explicit web URLs are already resolved; never prefix them.
+        if (strpos($value,'//')===0) $value='https:'.$value;
+        if (preg_match('~^[a-z][a-z0-9+.-]*:~i',$value)) return SchemaStudioGlobalGraph::url($value);
+        $site=$this->_mediaSite($context);
+        if ($site===null) return null;
+        $parts=parse_url($site);
+        $host=$parts['scheme'].'://'.$parts['host'].(isset($parts['port'])?':'.$parts['port']:'');
+        // Root-relative URL is not relative to the source directory.
+        if ($value[0]==='/') return SchemaStudioGlobalGraph::url($host.$value);
+        if ($base==='') return SchemaStudioGlobalGraph::url($site.$value);
+        if ($base!==trim($base)||html_entity_decode($base,ENT_QUOTES,'UTF-8')!==$base||strpbrk($base,'?#')!==false) return null;
+        if (preg_match('~^(?:https?:)?//[^/]+$~i',$base)) $base.='/';
+        if (!self::_mediaPathSafe($base)) return null;
+        if (strpos($base,'//')===0) $base='https:'.$base;
+        if (preg_match('~^[a-z][a-z0-9+.-]*:~i',$base)) {
+            $baseUrl=SchemaStudioGlobalGraph::url($base);
+            if ($baseUrl===null) return null;
+        } elseif ($base[0]==='/') {
+            $baseUrl=$host.$base;
+        } else {
+            // Native FileMediaSource::prepareOutputUrl prefixes the stored baseUrl
+            // regardless of the browsing-only baseUrlRelative flag.
+            $baseUrl=$site.$base;
+        }
+        // A stored path may already contain the source prefix; compare a full path
+        // segment boundary, not a string fragment (assets/image != assets/images).
+        $baseUrl=rtrim($baseUrl,'/').'/';
+        $candidate=$site.$value;
+        if (strpos($candidate,$baseUrl)===0) return SchemaStudioGlobalGraph::url($candidate);
+        $relative=trim((string)parse_url($base,PHP_URL_PATH),'/').'/';
+        if ($relative!=='/'&&strpos($value,$relative)===0) {
+            return SchemaStudioGlobalGraph::url($baseUrl.substr($value,strlen($relative)));
+        }
+        return SchemaStudioGlobalGraph::url($baseUrl.$value);
+    }
+
+    /** Decode stored xPDO media properties without invoking PHP object deserialization. */
+    public static function decodeMediaProperties($raw): ?array {
+        if ($raw===null||$raw==='') return [];
+        if (!is_string($raw)||strlen($raw)>65536) return null;
+        if (strncmp($raw,'a:',2)===0) {
+            $pos=0;$budget=2048;
+            try {$properties=self::mediaArrayValue($raw,$pos,$budget,0);}
+            catch (InvalidArgumentException $e) {return null;}
+            if ($pos!==strlen($raw)) return null;
+        } else {$properties=json_decode($raw,true,16);}
+        return is_array($properties)?$properties:null;
+    }
+    /** Bounded data-only subset of PHP serialize: arrays, strings, bools, ints, null.
+     * No objects, references, duplicate keys, trailing bytes, or implicit key coercion. */
+    private static function mediaArrayValue(string $raw,int &$pos,int &$budget,int $depth) {
+        if (--$budget<0 || $depth>16 || $pos>=strlen($raw)) throw new InvalidArgumentException('Invalid media properties');
+        $tag=$raw[$pos];
+        if (substr($raw,$pos,2)==='N;') {$pos+=2;return null;}
+        if ($tag==='b' && preg_match('/\Gb:([01]);/',$raw,$m,0,$pos)) {$pos+=strlen($m[0]);return $m[1]==='1';}
+        if ($tag==='i' && preg_match('/\Gi:(-?(?:0|[1-9][0-9]{0,18}));/',$raw,$m,0,$pos)) {
+            $v=(int)$m[1];if ((string)$v!==$m[1]) throw new InvalidArgumentException('Invalid media integer');
+            $pos+=strlen($m[0]);return $v;
+        }
+        if ($tag==='s' && preg_match('/\Gs:(0|[1-9][0-9]{0,4}):"/',$raw,$m,0,$pos)) {
+            $pos+=strlen($m[0]);$n=(int)$m[1];
+            if ($n>strlen($raw)-$pos-2 || substr($raw,$pos+$n,2)!=='";') throw new InvalidArgumentException('Invalid media string');
+            $v=substr($raw,$pos,$n);$pos+=$n+2;return $v;
+        }
+        if ($tag==='a' && preg_match('/\Ga:(0|[1-9][0-9]{0,2}):\{/',$raw,$m,0,$pos)) {
+            $pos+=strlen($m[0]);$n=(int)$m[1];$v=[];
+            if ($n>512) throw new InvalidArgumentException('Invalid media array');
+            for ($i=0;$i<$n;$i++) {
+                $key=self::mediaArrayValue($raw,$pos,$budget,$depth+1);
+                if (!is_int($key)&&!is_string($key)) throw new InvalidArgumentException('Invalid media key');
+                // PHP's native serializer uses integer tokens for integer keys.
+                if (is_string($key)&&is_int(array_key_first([$key=>true]))) throw new InvalidArgumentException('Invalid media key');
+                if (array_key_exists($key,$v)) throw new InvalidArgumentException('Duplicate media key');
+                $v[$key]=self::mediaArrayValue($raw,$pos,$budget,$depth+1);
+            }
+            if (substr($raw,$pos,1)!=='}') throw new InvalidArgumentException('Invalid media array');
+            ++$pos;return $v;
+        }
+        throw new InvalidArgumentException('Invalid media data');
+    }
+    public function fieldValue(SchemaStudioResourceBase $resource, $fieldList, $fallback = '', bool $asUrl = false) {
         $fields = is_array($fieldList) ? $fieldList : explode(',', substr((string)$fieldList, 0, 4000));
         $fields = array_slice($fields, 0, 20);
         foreach ($fields as $field) {
@@ -267,7 +444,7 @@ class SchemaStudioResourceHelper {
             if (strpos($field, 'tv:') === 0) {
                 $tvName = substr($field, 3);
                 if (!preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D', $tvName)) continue;
-                $value = $this->tvValue($resource, $tvName);
+                $value = $this->tvValue($resource, $tvName, $asUrl);
             } else {
                 if (!in_array($field, SchemaStudioTemplateConfig::fields(), true)) continue;
                 $value = $resource->get($field);

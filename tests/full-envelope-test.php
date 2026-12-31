@@ -29,7 +29,7 @@ $x=$c;$x['extension']['reviews'][0]['config']['properties']['body']=$m('manual',
 $x=$c;$x['extension']['reviews'][]=$x['extension']['reviews'][0];reject(function()use($x){SchemaStudioConfigEnvelope::validate($x);},'duplicate review subject rejected');
 $x=$c;$x['extension']['servicePricing']['tariffs']['slots'][]=$x['extension']['servicePricing']['tariffs']['slots'][0];reject(function()use($x){SchemaStudioConfigEnvelope::validate($x);},'duplicate tariff key rejected');
 $x=$c;$x['extension']['relations'][0]['to']='instance:i-'.str_repeat('f',32);reject(function()use($x){SchemaStudioConfigEnvelope::validate($x);},'dangling selector rejected');
-$x=$c;$x['extension']['singletons']['Person']=['enabled'=>true,'properties'=>[]];reject(function()use($x){SchemaStudioConfigEnvelope::validate($x);},'global person not page-local singleton');
+$x=$c;$x['extension']['singletons']['Person']=['enabled'=>true,'properties'=>[]];$x['extension']['page']['mainEntity']='PagePerson';check(SchemaStudioConfigEnvelope::validate($x)===$x,'independent page Person accepted; legacy global Person selector unchanged');
 $x=$legacy;$x['extension']=$e;reject(function()use($x){SchemaStudioConfigEnvelope::validate($x);},'legacy format cannot silently carry extension');
 $g=SchemaStudioGlobalConfig::validate(SchemaStudioGlobalConfig::defaults());$g['enabled']=true;
 $person=['enabled'=>true,'properties'=>['name'=>$m('manual','Person Example'),'sameAs'=>$m('manual',"https://example.test/profile\nhttps://example.test/other")]];

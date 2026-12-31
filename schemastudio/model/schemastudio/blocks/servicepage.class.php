@@ -36,7 +36,7 @@ class SchemaStudioServicePageBlock extends SchemaStudioBaseBlock {
 
         $imageRaw = isset($config['image']) ? $config['image'] : '';
         if ($imageRaw === '') {
-            $imageRaw = $this->helper->fieldValue($resource, isset($config['imageField']) ? $config['imageField'] : '');
+            $imageRaw = $this->helper->fieldValue($resource, isset($config['imageField']) ? $config['imageField'] : '', '', true);
         }
         $image = $this->helper->normalizeUrl($imageRaw);
 

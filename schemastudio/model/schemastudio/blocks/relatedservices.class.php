@@ -45,7 +45,7 @@ class SchemaStudioRelatedServicesBlock extends SchemaStudioBaseBlock {
             if ($description !== '') {
                 $service['description'] = $description;
             }
-            $image = $this->helper->normalizeUrl($this->helper->fieldValue($serviceResource, isset($config['imageField']) ? $config['imageField'] : ''));
+            $image = $this->helper->normalizeUrl($this->helper->fieldValue($serviceResource, isset($config['imageField']) ? $config['imageField'] : '', '', true));
             if ($image !== '') {
                 $service['image'] = $image;
             }

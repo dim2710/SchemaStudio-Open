@@ -45,6 +45,7 @@ final class SchemaStudioExtendedGraph {
             'SoftwareApplication'=>['softwareapplication',['SoftwareApplication']],
             'Product'=>['product',['Product']],
             'CreativeWork'=>['creativework',['CreativeWork']],
+            'PagePerson'=>['page-person',['Person']],
             'RelatedServices'=>['related-services',['ItemList']],
             'CompanyServices'=>['company-services',['OfferCatalog']],
             'FAQPage'=>['faq',['FAQPage']],
@@ -74,6 +75,94 @@ final class SchemaStudioExtendedGraph {
         $count=(isset($value['@type']) && ($value['@id']??null)===$id)?1:0;
         foreach($value as $v) if(is_array($v)) $count+=self::countDefinitions($v,$id,$depth+1);
         return $count;
+    }
+
+    /** Only reference actual members of an emitted list, never a configured
+     * source which did not pass public/identity/visibility checks. */
+    private static function memberIds(array $graph,$id) {
+        $i=self::find($graph,$id,['ItemList']);
+        if ($i===null) return [];
+        $ids=[];
+        foreach($graph[$i]['itemListElement']??[] as $item) {
+            $ref=$item['item']['@id']??null;
+            if (is_string($ref)) $ids[$ref]=true;
+        }
+        return array_keys($ids);
+    }
+    private static function explicitProviders(array $graph,$url,array $relations) {
+        $ids=[];
+        foreach($relations as $r) {
+            if ($r['property']==='member.provider') {
+                foreach(self::memberIds($graph,$url.'#list-'.substr($r['from'],9)) as $id) $ids[$id]=true;
+            } elseif ($r['from']==='ServicePage'&&($r['property']==='page.provider'||($r['property']==='provider'&&$r['to']==='PagePerson'))) {
+                $ids[$url.'#service']=true;
+            }
+        }
+        return $ids;
+    }
+    private static function definitionCounts($v,array &$counts,$depth=0) {
+        if (!is_array($v)) return;
+        if ($depth>32) throw new InvalidArgumentException('SS028_GRAPH_DEPTH');
+        if (isset($v['@type'],$v['@id'])&&is_string($v['@id'])) $counts[$v['@id']]=($counts[$v['@id']]??0)+1;
+        foreach($v as $x) if(is_array($x)) self::definitionCounts($x,$counts,$depth+1);
+    }
+    /** Resolve explicit member roles after all graph nodes exist. A singular
+     * member role cannot have competing targets, even across different lists.
+     * Reverse image/isRelatedTo roles append distinct refs, preserving existing
+     * values. Ambiguous or nested-only definitions are deliberately not edited. */
+    private static function linkMembers(array $graph,$url,$base,array $instances,array $relations,array &$out) {
+        if (!array_filter($relations,static function($r){return strpos($r['property'],'member.')===0;})) return $graph;
+        $roles=SchemaStudioExtensionConfig::memberRoles();
+        $byId=array_column($instances,'itemType','id');
+        $idx=[];$counts=[];self::definitionCounts($graph,$counts);
+        foreach($graph as $i=>$n) {
+            $id=$n['@id']??null;
+            if(is_string($id)&&($counts[$id]??0)===1) $idx[$id]=$i;
+        }
+        $groups=[];
+        foreach($relations as $r) {
+            $p=$r['property'];if(strpos($p,'member.')!==0) continue;
+            $key=substr($r['from'],9);$type=$byId[$key]??null;
+            $members=self::memberIds($graph,$url.'#list-'.$key);
+            if(!$members) continue;
+            $to=self::target($r['to'],$url,$base,$graph);
+            if($to===null||!isset($idx[$to])||!in_array($r['to'],$roles[$type][$p]??[],true)||
+                ($graph[$idx[$to]]['@type']??null)!==SchemaStudioExtensionConfig::selectorType($r['to'])) {
+                self::addIssues($out,'Relations',[['instance'=>$key,'reason'=>'relation_target_unavailable_or_incompatible']]);continue;
+            }
+            $prop=substr($p,7);$reverse=in_array($prop,['image','isRelatedTo'],true);
+            foreach($members as $id) {
+                if($id===$to||!isset($idx[$id])||($graph[$idx[$id]]['@type']??null)!==$type) {
+                    self::addIssues($out,'Relations',[['instance'=>$key,'reason'=>'relation_target_unavailable_or_incompatible']]);continue;
+                }
+                $from=$reverse?$to:$id;$target=$reverse?$id:$to;
+                $group=$from."\0".$prop;
+                if(!isset($groups[$group])) $groups[$group]=['from'=>$from,'property'=>$prop,'reverse'=>$reverse,'targets'=>[]];
+                $groups[$group]['targets'][$target]=true;
+            }
+        }
+        foreach($groups as $g) {
+            $n=&$graph[$idx[$g['from']]];$p=$g['property'];$targets=array_keys($g['targets']);
+            if(!$g['reverse']) {
+                if(count($targets)!==1) self::addIssues($out,'Relations',[['reason'=>'relation_conflict']]);
+                elseif(array_key_exists($p,$n)&&$n[$p]!==['@id'=>$targets[0]]) self::addIssues($out,'Relations',[['reason'=>'existing_relation_conflict']]);
+                else $n[$p]=['@id'=>$targets[0]];
+            } else {
+                $values=[];
+                if(array_key_exists($p,$n)) {
+                    $old=$n[$p];$values=is_array($old)&&array_keys($old)===array_keys(array_values($old))?$old:[$old];
+                }
+                $changed=false;
+                foreach($targets as $id) {
+                    $present=false;
+                    foreach($values as $v) if(is_array($v)&&($v['@id']??null)===$id) {$present=true;break;}
+                    if(!$present) {$values[]=['@id'=>$id];$changed=true;}
+                }
+                if($changed) $n[$p]=$values;
+            }
+            unset($n);
+        }
+        return $graph;
     }
 
     /** $profile: trusted context-specific {context,config,settings}; never supplied by a
@@ -132,7 +221,7 @@ final class SchemaStudioExtendedGraph {
                     $base=SchemaStudioGlobalGraph::base($global['base']!==''?$global['base']:($profile['settings']['site_url']??''));
                     if($base===null) self::addIssues($out,'Global',[['reason'=>'invalid_global_base']]);
                     else {
-                        $graph=(new SchemaStudioGlobalGraph($diag))->enrich($graph,SchemaStudioGlobalEnvelope::legacyPart($global),$profile['settings']);
+                        $graph=(new SchemaStudioGlobalGraph($diag))->enrich($graph,SchemaStudioGlobalEnvelope::legacyPart($global),$profile['settings'],self::explicitProviders($graph,$url,$extension['relations']));
                         if(isset($global['person'])) {
                             $person=SchemaStudioSingletonGraph::build($helper,$origin,$graph,[],null,
                                 ['context'=>$profile['context'],'base'=>$base,'block'=>$global['person']]);
@@ -151,12 +240,14 @@ final class SchemaStudioExtendedGraph {
         }
         $relations=[];
         foreach($extension['relations'] as $r) {
+            if(strpos($r['property'],'member.')===0) continue;
             $from=self::target($r['from'],$url,$base,$graph);$to=self::target($r['to'],$url,$base,$graph);
             if($from===null || $to===null) self::addIssues($out,'Relations',[['reason'=>'relation_target_unavailable']]);
-            else $relations[]=['from'=>$from,'property'=>$r['property'],'to'=>$to];
+            else $relations[]=['from'=>$from,'property'=>$r['property']==='page.provider'?'provider':$r['property'],'to'=>$to];
         }
         $linked=SchemaStudioSingletonGraph::build($helper,$origin,$graph,[],$page,null,$relations);
         $graph=$linked['graph'];self::addIssues($out,'Relations',$linked['issues']);
+        $graph=self::linkMembers($graph,$url,$base,$config['instances']??[],$extension['relations'],$out);
         foreach($extension['reviews'] as $r) {
             if(!$r['config']['enabled']) continue;
             $subject=self::target($r['subject'],$url,$base,$graph);

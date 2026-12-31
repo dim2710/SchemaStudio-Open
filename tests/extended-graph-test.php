@@ -8,9 +8,9 @@ $child=new modResource(['id'=>902,'parent'=>901,'pagetitle'=>'Product']);
 $mx=new modX();$mx->resources=[$origin,$child];
 class SS028OrchestratorHelper extends SchemaStudioResourceHelper {
     public $reads=[];
-    public function tvValue(SchemaStudioResourceBase $r,$name) {
+    public function tvValue(SchemaStudioResourceBase $r,$name,bool $asUrl=false) {
         $this->reads[]=[(int)$r->get('id'),$name];
-        return parent::tvValue($r,$name);
+        return parent::tvValue($r,$name,$asUrl);
     }
 }
 $helper=new SS028OrchestratorHelper($mx);

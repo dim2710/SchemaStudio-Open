@@ -17,7 +17,7 @@ final class SchemaStudioSingletonGraph {
         return ['WebPage','AboutPage','ContactPage','CollectionPage','ItemPage','ProfilePage'];
     }
     public static function types() {
-        return ['SoftwareApplication','Product','CreativeWork'];
+        return ['SoftwareApplication','Product','CreativeWork','Person'];
     }
     private static function id($id) {
         return SchemaStudioGlobalGraph::url($id)!==null && (bool)parse_url($id,PHP_URL_FRAGMENT);
@@ -47,13 +47,14 @@ final class SchemaStudioSingletonGraph {
         if ($page['mainEntity']!==null && $page['mainEntity']!=='none' && !self::id($page['mainEntity'])) self::fail('page.mainEntity');
         return $page;
     }
-    private static function values($helper,$origin,array $block,$url) {
+    private static function values($helper,$origin,array $block,$url,$type) {
+        $registry=SchemaStudioPropertyRegistry::manifest()[$type];
         $raw=[];
         foreach($block['properties'] as $key=>$p) {
             if (!$p['enabled']) continue;
             if ($p['source']==='manual') $raw[$key]=$p['value'];
             elseif ($p['source']==='field') $raw[$key]=$origin->get($p['value']);
-            elseif ($p['source']==='tv') $raw[$key]=$helper->tvValue($origin,$p['value']);
+            elseif ($p['source']==='tv') $raw[$key]=$helper->tvValue($origin,$p['value'],$registry[$key]['kind']==='url');
             elseif ($p['source']==='url') $raw[$key]=$url;
         }
         return $raw;
@@ -65,7 +66,7 @@ final class SchemaStudioSingletonGraph {
         if (SchemaStudioGlobalGraph::url($base)===null || parse_url($base,PHP_URL_FRAGMENT)!==null)
             return ['node'=>null,'issues'=>[['reason'=>'invalid_global_base']]];
         $base=SchemaStudioGlobalGraph::base($base);
-        $raw=self::values($helper,null,$block,$base);
+        $raw=self::values($helper,null,$block,$base,'Person');
         // Do not resolve a global profile's relative URL against the current resource/site context.
         foreach(['url','image'] as $key) if (isset($raw[$key]) && SchemaStudioGlobalGraph::url($raw[$key])===null) $raw[$key]=null;
         return SchemaStudioEntityBuilder::fromValues($helper,'Person',$base.'#person',$raw);
@@ -87,8 +88,12 @@ final class SchemaStudioSingletonGraph {
     }
     private static function allowedRelation($from,$property,$to) {
         $people=['Person','Organization','LocalBusiness'];
+        if ($property==='mentions') return in_array($from,self::pageTypes(),true) && $to==='ItemList';
         if ($property==='worksFor') return $from==='Person' && in_array($to,['Organization','LocalBusiness'],true);
         if ($property==='provider') return $from==='Service' && in_array($to,$people,true);
+        if ($property==='manufacturer') return $from==='Product' && in_array($to,['Organization','LocalBusiness'],true);
+        if ($property==='about') return in_array($from,['CreativeWork','FAQPage'],true) &&
+            in_array($to,array_merge($people,['Service','Product','SoftwareApplication','CreativeWork']),true);
         if (in_array($property,['author','creator','publisher'],true)) {
             return in_array($from,array_merge(self::pageTypes(),['WebSite','SoftwareApplication','CreativeWork']),true) &&
                 in_array($to,$people,true);
@@ -111,7 +116,7 @@ final class SchemaStudioSingletonGraph {
         foreach($relations as $r) {
             self::keys($r,['from','property','to'],'relation');
             if (!self::id($r['from']) || !self::id($r['to']) ||
-                !in_array($r['property'],['worksFor','provider','author','creator','publisher'],true)) self::fail('relation');
+                !in_array($r['property'],['worksFor','provider','author','creator','publisher','manufacturer','about','mentions'],true)) self::fail('relation');
         }
         $out=['graph'=>$legacy,'issues'=>[]];
         if (!$origin || !$helper->isPublic($origin)) return ['graph'=>[],'issues'=>[['reason'=>'excluded_origin']]];
@@ -128,8 +133,8 @@ final class SchemaStudioSingletonGraph {
         };
         foreach($blocks as $type=>$block) {
             if (!$block['enabled']) continue;
-            $append(SchemaStudioEntityBuilder::fromValues($helper,$type,$url.'#'.strtolower($type),
-                self::values($helper,$origin,$block,$url)),$type);
+            $append(SchemaStudioEntityBuilder::fromValues($helper,$type,$url.'#'.($type==='Person'?'page-person':strtolower($type)),
+                self::values($helper,$origin,$block,$url,$type)),$type);
         }
         if ($personProfile!==null && $personProfile['block']['enabled']) {
             if ($personProfile['context']!==$origin->get('context_key')) $out['issues'][]=['block'=>'Person','reason'=>'context_mismatch'];
@@ -166,6 +171,25 @@ final class SchemaStudioSingletonGraph {
             $groups[$k][$r['to']]=$r;
         }
         foreach($groups as $group) {
+            // mentions is multi-valued. All other explicit roles remain single-target.
+            $first=reset($group);
+            if ($first['property']==='mentions') {
+                foreach($group as $r) {
+                    $from=$r['from'];$to=$r['to'];
+                    if ($from===$to || !isset($idx[$from],$idx[$to]) ||
+                        !self::allowedRelation($out['graph'][$idx[$from]]['@type'],'mentions',$out['graph'][$idx[$to]]['@type'])) {
+                        $out['issues'][]=['reason'=>'relation_target_unavailable_or_incompatible'];continue;
+                    }
+                    $n=&$out['graph'][$idx[$from]];
+                    $old=$n['mentions']??[];
+                    $values=is_array($old)&&array_keys($old)===array_keys(array_values($old))?$old:[$old];
+                    $present=false;
+                    foreach($values as $v) if(is_array($v)&&($v['@id']??null)===$to) {$present=true;break;}
+                    if(!$present) {$values[]=['@id'=>$to];$n['mentions']=$values;}
+                    unset($n);
+                }
+                continue;
+            }
             if (count($group)!==1) {$out['issues'][]=['reason'=>'relation_conflict'];continue;}
             $r=reset($group);$from=$r['from'];$to=$r['to'];$p=$r['property'];
             if ($from===$to || !isset($idx[$from],$idx[$to]) ||

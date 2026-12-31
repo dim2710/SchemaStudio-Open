@@ -54,7 +54,8 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             if ($op==='init') {
                 require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/propertyregistry.class.php');
                 require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/instanceconfig.class.php');
-                $itemlist=['version'=>1,'types'=>SchemaStudioPropertyRegistry::manifest(),'galleryFields'=>SchemaStudioInstanceConfig::galleryFields(),'maxInstances'=>SchemaStudioInstanceConfig::MAX_INSTANCES];
+                require_once SchemaStudioModxCompat::coreFile($path,'model/schemastudio/config/extensionconfig.class.php');
+                $itemlist=['version'=>1,'types'=>SchemaStudioPropertyRegistry::manifest(),'galleryFields'=>SchemaStudioInstanceConfig::galleryFields(),'maxInstances'=>SchemaStudioInstanceConfig::MAX_INSTANCES,'singletonTypes'=>SchemaStudioSingletonGraph::types(),'memberRoles'=>SchemaStudioExtensionConfig::memberRoles(),'pageListMentions'=>true];
                 $templates=array(array('id'=>0,'name'=>$this->presentation()->text('no_template','Без шаблона')));
                 $q=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplate'));$q->sortby('templatename','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplate'),$q) as $t)$templates[]=array('id'=>(int)$t->get('id'),'name'=>$t->get('templatename'));
                 $allTvs=array();$tvq=$this->modx->newQuery(SchemaStudioModxCompat::model('modTemplateVar'));$tvq->sortby('name','ASC');foreach ($this->modx->getCollection(SchemaStudioModxCompat::model('modTemplateVar'),$tvq) as $tv)$allTvs[]=array('name'=>$tv->get('name'),'caption'=>$tv->get('caption'));
@@ -160,8 +161,12 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
                 }
             }
             $target=['scope'=>$scope,'key'=>$key];
-            if ($op==='versioned_read')
-                return $this->localizedSuccess('',SchemaStudioVersionedStorage::read($m,$scope,$key)+$target);
+            if ($op==='versioned_read') {
+                $data=SchemaStudioVersionedStorage::read($m,$scope,$key)+$target;
+                if ($scope==='resource'&&in_array($this->getProperty('relation_targets',null),[1,'1'],true))
+                    $data['globalTargets']=$this->_globalRelationTargets($r);
+                return $this->localizedSuccess('',$data);
+            }
             if ($op==='versioned_reset') {
                 if ($scope!=='resource') throw new InvalidArgumentException('SS028: resource reset only');
                 $current=SchemaStudioVersionedStorage::read($m,$scope,$key);
@@ -204,6 +209,21 @@ class SchemaStudioActionProcessor extends SchemaStudioProcessorBase {
             return $this->localizedFailure('SS028: конфликт редакции или ошибка хранения. Перечитайте конфигурацию.');
         }
     }
+    /** Only availability flags, from the authorized test resource's own context.
+     * This is editor guidance, not proof of graph validity or public visibility. */
+    private function _globalRelationTargets($resource) {
+        try {
+            $m=$this->modx;$context=$resource->get('context_key');
+            if (!SchemaStudioGlobalConfig::context($m,$context)) return null;
+            $c=SchemaStudioVersionedStorage::read($m,'global',$context)['config'];
+            $on=$c['enabled']===true;$mode=$c['mode'];
+            return ['Person'=>$on&&!empty($c['person']['enabled']),
+                'Organization'=>$on&&$mode!=='single'&&!empty($c['organization']['enabled']),
+                'LocalBusiness'=>$on&&$mode!=='organization'&&!empty($c['localbusiness']['enabled']),
+                'WebSite'=>$on&&!empty($c['website']['enabled'])];
+        } catch (Throwable $e) {return null;}
+    }
+
     private function _refreshResourceCache() {
         try {if ($this->modx->getCacheManager()->refresh(['resource'=>[]])) return [];}
         catch (Throwable $e) {}

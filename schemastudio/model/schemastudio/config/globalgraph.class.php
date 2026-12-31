@@ -29,7 +29,7 @@ final class SchemaStudioGlobalGraph {
         }return $n;
     }
     private function _ref(&$node,$key,$id) {if ($id&&!array_key_exists($key,$node))$node[$key]=['@id'=>$id];}
-    public function enrich(array $graph,array $c,array $settings) {if (!$graph||!$c['enabled'])return $graph;
+    public function enrich(array $graph,array $c,array $settings,array $explicitProviders=[]) {if (!$graph||!$c['enabled'])return $graph;
         $base=self::base($c['base']!==''?$c['base']:($settings['site_url']??''));if (!$base) {$this->_diag->error('Global','Не задан безопасный канонический URL контекста.');return $graph;}
         foreach ($c['sources'] as $path=>$source) {list($b,$f)=explode('.',$path,2);$c[$b][$f]=$source==='site_url'?$base:($settings[$source]??'');}
         $fields=SchemaStudioGlobalConfig::fields();$nodes=[];$mode=$c['mode'];
@@ -43,7 +43,7 @@ final class SchemaStudioGlobalGraph {
         if (isset($nodes['website']))$this->_ref($nodes['website'],'publisher',$publisher);
         if ($mode==='branch'&&isset($nodes['localbusiness'])) {if (!$target('organization'))$this->_warn('LocalBusiness','parentOrganization');$this->_ref($nodes['localbusiness'],'parentOrganization',$target('organization'));}
         if ($c['links']['publisher']!=='none'&&!$publisher)$this->_warn('Global','publisher');if ($c['links']['provider']!=='none'&&!$provider)$this->_warn('Global','provider');if ($c['links']['isPartOf']&&!$site)$this->_warn('Global','isPartOf');
-        foreach ($graph as &$n) {if (($n['@type']??'')==='WebPage') {if ($c['links']['isPartOf'])$this->_ref($n,'isPartOf',$site);if ($c['links']['pagePublisher'])$this->_ref($n,'publisher',$publisher);}if (($n['@type']??'')==='Service')$this->_ref($n,'provider',$provider);if ($provider&&$c['links']['nestedProvider']&&in_array($n['@type']??'',['ItemList','OfferCatalog'],true)&&isset($n['itemListElement']))foreach ($n['itemListElement'] as &$item) {foreach (['item','itemOffered'] as $k)if (($item[$k]['@type']??'')==='Service')$this->_ref($item[$k],'provider',$provider);}unset($item);}unset($n);
+        foreach ($graph as &$n) {if (($n['@type']??'')==='WebPage') {if ($c['links']['isPartOf'])$this->_ref($n,'isPartOf',$site);if ($c['links']['pagePublisher'])$this->_ref($n,'publisher',$publisher);}if (($n['@type']??'')==='Service'&&!isset($explicitProviders[$n['@id']??'']))$this->_ref($n,'provider',$provider);if ($provider&&$c['links']['nestedProvider']&&in_array($n['@type']??'',['ItemList','OfferCatalog'],true)&&isset($n['itemListElement']))foreach ($n['itemListElement'] as &$item) {foreach (['item','itemOffered'] as $k)if (($item[$k]['@type']??'')==='Service')$this->_ref($item[$k],'provider',$provider);}unset($item);}unset($n);
         foreach ($nodes as $n) {$graph[]=$n;$this->_diag->success($n['@type'],'Глобальная сущность сформирована.');}return $graph;
     }
 }

@@ -66,6 +66,7 @@ ctx.app={diagnosticLexicon:langRU};let russian=el('div');ctx.itemPreviewDetails(
 ctx.app={diagnosticLexicon:{preview_title:'',reason_prefix:123}};ck(ctx.diagnosticText('preview_title','Предпросмотр JSON-LD')==='Предпросмотр JSON-LD'&&ctx.diagnosticText('reason_prefix','Причина: ')==='Причина: ','I18N-A missing and malformed lexicon entries use safe fallback');
 // Exercise the real preview function separately with a DOM double, including its tab callback.
 const previewFunction=src.match(/^ function showPreview\([^\r\n]*$/m);assert(previewFunction);
+ctx.r5Enabled=()=>false; // Exercise the previous metadata contract without new feature diagnostics.
 vm.runInContext(previewFunction[0],ctx);
 const previewEl=(tag,cls,text)=>Object.assign(el(tag,cls,text),{setAttribute(k,v){this[k]=v;},showModal(){this.open=true;},close(){this.open=false;},remove(){}});
 ctx.el=previewEl;ctx.button=(text,fn)=>Object.assign(previewEl('button','',text),{onclick:fn});

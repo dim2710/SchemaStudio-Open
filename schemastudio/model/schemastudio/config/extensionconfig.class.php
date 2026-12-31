@@ -15,9 +15,28 @@ final class SchemaStudioExtensionConfig {
     }
     private static function target($v,array $instances) {
         if (in_array($v,['WebPage','ServicePage','SoftwareApplication','Product','CreativeWork',
-            'Person','Organization','LocalBusiness','WebSite','RelatedServices','CompanyServices','FAQPage'],true)) return;
+            'Person','PagePerson','Organization','LocalBusiness','WebSite','RelatedServices','CompanyServices','FAQPage'],true)) return;
         if (is_string($v) && strpos($v,'instance:')===0 && in_array(substr($v,9),array_column($instances,'id'),true)) return;
         self::fail();
+    }
+    /** New member.* roles deliberately use new property names: older imported
+     * instance-level relations must not acquire new semantics on upgrade. */
+    public static function memberRoles() {
+        $people=['PagePerson','Person','Organization','LocalBusiness'];
+        $org=['Organization','LocalBusiness'];
+        $related=['ServicePage','Product'];
+        $subject=array_merge($people,['ServicePage','Product','SoftwareApplication','CreativeWork']);
+        return [
+            'Service'=>['member.isRelatedTo'=>$related,'member.provider'=>$people],
+            'Product'=>['member.isRelatedTo'=>$related,'member.manufacturer'=>$org],
+            'SoftwareApplication'=>['member.creator'=>$people,'member.publisher'=>$people],
+            'CreativeWork'=>['member.about'=>$subject,'member.author'=>$people],
+            'Person'=>['member.worksFor'=>$org],
+            'ImageObject'=>['member.image'=>$subject,'member.creator'=>$people],
+        ];
+    }
+    public static function selectorType($selector) {
+        return ['PagePerson'=>'Person','ServicePage'=>'Service'][$selector]??$selector;
     }
     private static function listArray($v,$max) {
         if (!is_array($v) || count($v)>$max || array_keys($v)!==array_keys(array_values($v))) self::fail();
@@ -48,7 +67,22 @@ final class SchemaStudioExtensionConfig {
         foreach($extension['relations'] as $r) {
             self::keys($r,['from','property','to']);
             self::target($r['from'],$instances);self::target($r['to'],$instances);
-            if ($r['from']===$r['to'] || !in_array($r['property'],['worksFor','provider','author','creator','publisher'],true)) self::fail();
+            if ($r['from']===$r['to'] || !is_string($r['property'])) self::fail();
+            $p=$r['property'];
+            if (strpos($p,'member.')===0) {
+                $byId=array_column($instances,'itemType','id');
+                $type=strpos($r['from'],'instance:')===0?($byId[substr($r['from'],9)]??null):null;
+                if (!in_array($r['to'],self::memberRoles()[$type][$p]??[],true)) self::fail();
+            } elseif ($p==='mentions') {
+                if ($r['from']!=='WebPage'||strpos($r['to'],'instance:')!==0) self::fail();
+            } elseif ($p==='page.provider') {
+                if ($r['from']!=='ServicePage'||!in_array($r['to'],self::memberRoles()['Service']['member.provider'],true)) self::fail();
+            } elseif ($p==='manufacturer') {
+                if ($r['from']!=='Product'||!in_array($r['to'],['Organization','LocalBusiness'],true)) self::fail();
+            } elseif ($p==='about') {
+                if (!in_array($r['from'],['CreativeWork','FAQPage'],true)||
+                    !in_array($r['to'],self::memberRoles()['CreativeWork']['member.about'],true)) self::fail();
+            } elseif (!in_array($p,['worksFor','provider','author','creator','publisher'],true)) self::fail();
         }
         return $extension;
     }

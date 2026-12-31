@@ -27,7 +27,7 @@ final class SchemaStudioPropertyRegistry {
             'offers.unitCode'=>$p('unit','Единица расчёта','Unit'),
             'offers.quantity'=>$p('quantity','Количество единиц','Unit quantity',['field','tv','row'],['offers.unitCode']),
         ];
-        return [
+        $out=[
             'Service'=>array_merge($common,[
                 'serviceType'=>$p('text','Вид услуги','Service type'),
                 'category'=>$p('text','Категория','Category'),
@@ -39,7 +39,7 @@ final class SchemaStudioPropertyRegistry {
                 'gtin'=>$p('text','GTIN','GTIN'),
                 'category'=>$p('text','Категория','Category'),
                 'brand'=>$p('brand-name','Бренд','Brand'),
-            ],$price),
+            ],$price,['offers.availability'=>$p('availability','Наличие','Availability',['field','tv','row'],['offers.price'])]),
             'Person'=>array_merge($common,[
                 'alternateName'=>$p('text','Другое имя','Alternate name'),
                 'givenName'=>$p('text','Имя','Given name'),
@@ -79,6 +79,23 @@ final class SchemaStudioPropertyRegistry {
                 'thumbnailUrl'=>$p('url','Миниатюра','Thumbnail URL',['field','tv','row','gallery']),
             ],
         ];
+        // Requirements for named search features, not universal Schema.org invariants.
+        $mark=static function($type,$key,$level,$ru,$en)use(&$out) {
+            $out[$type][$key]['searchRequirement']=$level;
+            $out[$type][$key]['searchHelp']=['ru'=>$ru,'en'=>$en];
+        };
+        $mark('Product','name','required','Google: товарный сниппет; Яндекс: товарная разметка.','Google: product snippet; Yandex: product markup.');
+        foreach(['description','image','brand'] as $k)$mark('Product',$k,'required','Яндекс: товарный сниппет. Формат и применимость проверяются отдельно.','Yandex: product snippet. Format and applicability are checked separately.');
+        foreach(['offers.price','offers.priceCurrency','offers.availability'] as $k)$mark('Product',$k,'required','Для товарного предложения: Яндекс; цена и валюта также для торговой выдачи Google.','For a product offer: Yandex; price and currency also for Google merchant listings.');
+        foreach(['sku','gtin','mpn'] as $k)$mark('Product',$k,'recommended','Google: идентификатор товара, если применим.','Google: product identifier where applicable.');
+        $mark('SoftwareApplication','name','required','Google: расширенный результат приложения.','Google: software application rich result.');
+        $mark('SoftwareApplication','description','required','Яндекс: сниппет программного приложения.','Yandex: software application snippet.');
+        $mark('SoftwareApplication','offers.price','required','Google: цена приложения; 0 только для действительно бесплатного приложения.','Google: application price; zero only for genuinely free software.');
+        foreach(['applicationCategory','operatingSystem','offers.priceCurrency'] as $k)$mark('SoftwareApplication',$k,'recommended','Google: рекомендуемое свойство программного приложения.','Google: recommended software application property.');
+        $mark('Person','name','required','Bing: имя Person; Google ProfilePage: name или alternateName.','Bing: Person name; Google ProfilePage: name or alternateName.');
+        foreach(['alternateName','description','image','sameAs','identifier'] as $k)$mark('Person',$k,'recommended','Google: профиль Person, если значение соответствует странице.','Google: Person profile where the value matches the page.');
+        $mark('ImageObject','contentUrl','conditional','Google: метаданные изображения требуют contentUrl или url и сведения об авторстве/лицензии.','Google: image metadata requires contentUrl or url and attribution/license information.');
+        return $out;
     }
     public static function instanceSources() {
         $out=[];

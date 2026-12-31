@@ -22,7 +22,7 @@ class SchemaStudioTemplateGraph {
         $reason='empty';
         if (empty($p['enabled']))return null;
         $tariff=in_array($kind,['price','currency','unit','quantity'],true);
-        switch ($p['source']) {case 'url':$v=$this->_helper->makeUrl($r->get('id'));break;case 'field':$v=$r->get($p['value']);break;case 'tv':$v=$this->_helper->tvValue($r,$p['value']);break;case 'manual':$v=$p['value'];break;default:return null;}
+        switch ($p['source']) {case 'url':$v=$this->_helper->makeUrl($r->get('id'));break;case 'field':$v=$r->get($p['value']);break;case 'tv':$v=$this->_helper->tvValue($r,$p['value'],$kind==='url');break;case 'manual':$v=$p['value'];break;default:return null;}
         if ($tariff) {
             if (!is_string($v)&&!is_int($v)&&!is_float($v)) {$reason='invalid';return null;}
             $v=(string)$v;

@@ -55,6 +55,10 @@ final class SchemaStudioEntityBuilder {
             return SchemaStudioGlobalGraph::url($url);
         }
         if ($kind==='date') return self::date($s);
+        if ($kind==='availability') {
+            $name=preg_replace('~^https?://schema\.org/~D','',$s);
+            return in_array($name,['InStock','OutOfStock','PreOrder','BackOrder','Discontinued','InStoreOnly','LimitedAvailability','OnlineOnly','PreSale','SoldOut'],true)?'https://schema.org/'.$name:null;
+        }
         if (in_array($kind,['price','currency','unit','quantity'],true)) {
             return strlen($s)<=256 && !preg_match('/[\x00-\x1F\x7F]/',$s)?$s:null;
         }
@@ -100,7 +104,7 @@ final class SchemaStudioEntityBuilder {
                 self::listValue($helper,$kind,$value,$partial):self::scalar($helper,$key,$kind,$value);
             if ($v===null) {
                 $issues[]=['property'=>$key,'reason'=>$value===null||$value===''?'missing':'invalid'];
-                if (strpos($key,'offers.')===0) $invalidPrice=true;
+                if (strpos($key,'offers.')===0&&$key!=='offers.availability') $invalidPrice=true;
                 continue;
             }
             if ($partial) $issues[]=['property'=>$key,'reason'=>'partial'];
@@ -118,7 +122,7 @@ final class SchemaStudioEntityBuilder {
                 $prices['offers.unitCode']??'',$prices['offers.quantity']??''
             );
             if ($offer===null) $issues[]=['property'=>'offers.price','reason'=>'incomplete_or_conflicting_offer'];
-            else $node['offers']=$offer;
+            else {if(isset($prices['offers.availability']))$offer['availability']=$prices['offers.availability'];$node['offers']=$offer;}
         }
         return ['node'=>$node,'issues'=>$issues];
     }
@@ -141,7 +145,7 @@ final class SchemaStudioEntityBuilder {
         foreach($instance['properties'] as $key=>$p) {
             if (!$p['enabled']) continue;
             if ($p['source']==='field') $raw[$key]=$item->get($p['value']);
-            elseif ($p['source']==='tv') $raw[$key]=$helper->tvValue($item,$p['value']);
+            elseif ($p['source']==='tv') $raw[$key]=$helper->tvValue($item,$p['value'],SchemaStudioPropertyRegistry::manifest()[$instance['itemType']][$key]['kind']==='url');
             elseif ($p['source']==='url') $raw[$key]=$url;
         }
         return self::fromValues($helper,$instance['itemType'],$url.'#'.strtolower($instance['itemType']),$raw);

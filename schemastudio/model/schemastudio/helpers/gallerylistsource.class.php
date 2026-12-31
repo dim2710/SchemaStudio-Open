@@ -183,19 +183,8 @@ final class SchemaStudioGalleryReader {
     private static function rootMedia(array $media,bool $modern): bool {
         $expected=$modern?'MODX\\Revolution\\Sources\\modFileMediaSource':'sources.modFileMediaSource';
         if (($media['class_key']??null)!==$expected||!array_key_exists('properties',$media)) return false;
-        $raw=$media['properties'];
-        if ($raw===null||$raw==='') $properties=[];
-        elseif(is_string($raw)&&strlen($raw)<=65536) {
-            // xPDO fields of phptype=array are stored as PHP serialized data in MODX 2/3.
-            // Decode only bounded scalar/array data, never invoke PHP object deserialization.
-            if (strncmp($raw,'a:',2)===0) {
-                $pos=0;$budget=2048;
-                try {$properties=self::mediaArrayValue($raw,$pos,$budget,0);}
-                catch (InvalidArgumentException $e) {return false;}
-                if ($pos!==strlen($raw)) return false;
-            } else {$properties=json_decode($raw,true,16);}
-            if(!is_array($properties)) return false;
-        } else return false;
+        $properties=SchemaStudioResourceHelper::decodeMediaProperties($media['properties']);
+        if ($properties===null) return false;
         // Native modFileMediaSource defaults: empty paths, relative=true, public.
         foreach(['basePath'=>'','baseUrl'=>'','basePathRelative'=>true,'baseUrlRelative'=>true,'visibility'=>'public'] as $name=>$default) {
             if (!array_key_exists($name,$properties)) continue;
@@ -206,38 +195,6 @@ final class SchemaStudioGalleryReader {
         // The native storage format is a keyed property map, not an arbitrary list.
         foreach(array_keys($properties) as $key) if (!is_string($key)) return false;
         return true;
-    }
-    /** Bounded data-only subset of PHP serialize: arrays, strings, bools, ints, null.
-     * No objects, references, duplicate keys, trailing bytes, or implicit key coercion. */
-    private static function mediaArrayValue(string $raw,int &$pos,int &$budget,int $depth) {
-        if (--$budget<0 || $depth>16 || $pos>=strlen($raw)) throw new InvalidArgumentException('Invalid media properties');
-        $tag=$raw[$pos];
-        if (substr($raw,$pos,2)==='N;') {$pos+=2;return null;}
-        if ($tag==='b' && preg_match('/\Gb:([01]);/',$raw,$m,0,$pos)) {$pos+=strlen($m[0]);return $m[1]==='1';}
-        if ($tag==='i' && preg_match('/\Gi:(-?(?:0|[1-9][0-9]{0,18}));/',$raw,$m,0,$pos)) {
-            $v=(int)$m[1];if ((string)$v!==$m[1]) throw new InvalidArgumentException('Invalid media integer');
-            $pos+=strlen($m[0]);return $v;
-        }
-        if ($tag==='s' && preg_match('/\Gs:(0|[1-9][0-9]{0,4}):"/',$raw,$m,0,$pos)) {
-            $pos+=strlen($m[0]);$n=(int)$m[1];
-            if ($n>strlen($raw)-$pos-2 || substr($raw,$pos+$n,2)!=='";') throw new InvalidArgumentException('Invalid media string');
-            $v=substr($raw,$pos,$n);$pos+=$n+2;return $v;
-        }
-        if ($tag==='a' && preg_match('/\Ga:(0|[1-9][0-9]{0,2}):\{/',$raw,$m,0,$pos)) {
-            $pos+=strlen($m[0]);$n=(int)$m[1];$v=[];
-            if ($n>512) throw new InvalidArgumentException('Invalid media array');
-            for ($i=0;$i<$n;$i++) {
-                $key=self::mediaArrayValue($raw,$pos,$budget,$depth+1);
-                if (!is_int($key)&&!is_string($key)) throw new InvalidArgumentException('Invalid media key');
-                // PHP's native serializer uses integer tokens for integer keys.
-                if (is_string($key)&&is_int(array_key_first([$key=>true]))) throw new InvalidArgumentException('Invalid media key');
-                if (array_key_exists($key,$v)) throw new InvalidArgumentException('Duplicate media key');
-                $v[$key]=self::mediaArrayValue($raw,$pos,$budget,$depth+1);
-            }
-            if (substr($raw,$pos,1)!=='}') throw new InvalidArgumentException('Invalid media array');
-            ++$pos;return $v;
-        }
-        throw new InvalidArgumentException('Invalid media data');
     }
     private static function permitted($object) {
         return $object && (!is_callable([$object,'checkPolicy']) || $object->checkPolicy('view'));

@@ -51,3 +51,21 @@
 
 .ss-dialog-actions{align-items:center}.ss-dialog-actions [role=status]{margin:0;line-height:1.45;min-width:135px;text-align:right}.ss-dialog-actions [role=status]:empty{visibility:hidden}
 #ss-studio .ss-global-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+
+/* R5: extend the existing card layout, rather than a second editor grid. */
+#ss-studio .ss-extended-editor{padding:16px;min-width:0}
+#ss-studio .ss-extended-editor>.ss-panelhead{margin:-16px -16px 16px;padding:12px 16px}
+#ss-studio .ss-extended-editor>.ss-list,#ss-studio .ss-extended-editor>.ss-section,#ss-studio .ss-extended-editor>.ss-note{margin-left:0;margin-right:0}
+#ss-studio .ss-extended-editor>.ss-note{padding-left:0;padding-right:0}
+#ss-studio .ss-extended-editor>.ss-table-wrap{margin:0}
+#ss-studio .ss-extended-editor>.ss-review-card{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+#ss-studio .ss-review-card>.ss-panelhead,#ss-studio .ss-review-card>.ss-section,#ss-studio .ss-review-card>.ss-note,#ss-studio .ss-review-card>.ss-display-selection,#ss-studio .ss-review-card>.ss-review-mapping{grid-column:1/-1}
+#ss-studio .ss-review-card>.ss-panelhead{padding:0 0 12px;gap:12px}
+#ss-studio .ss-review-card>.ss-section{margin:8px 0 0}
+#ss-studio .ss-review-card>.ss-review-mapping{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr);gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #e8edf2}
+#ss-studio .ss-contextual-relations{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+#ss-studio .ss-contextual-relations .ss-input,#ss-studio .ss-page-extension .ss-input{min-width:0;width:100%}
+#ss-studio .ss-legacy-relations{margin:16px;padding:12px;border:1px solid #d9e0e6;border-radius:4px}
+#ss-studio .ss-legacy-relations summary{cursor:pointer;font-weight:600}
+#ss-studio .ss-person-editor>.ss-list,#ss-studio .ss-person-editor>.ss-note{margin:0;padding:0}
+@media(max-width:850px){#ss-studio .ss-contextual-relations,#ss-studio .ss-extended-editor>.ss-review-card,#ss-studio .ss-review-card>.ss-review-mapping{grid-template-columns:minmax(0,1fr)}}

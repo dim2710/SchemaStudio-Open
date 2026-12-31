@@ -10,9 +10,9 @@ $private=new modResource(['id'=>504,'parent'=>501,'privateweb'=>1,'pagetitle'=>'
 $mx=new modX();$mx->resources=[$origin,$a,$b,$private];
 class SS028PricingHelper extends SchemaStudioResourceHelper {
     public $reads=[];
-    public function tvValue(SchemaStudioResourceBase $r,$name) {
+    public function tvValue(SchemaStudioResourceBase $r,$name,bool $asUrl=false) {
         $this->reads[]=[(int)$r->get('id'),$name];
-        return parent::tvValue($r,$name);
+        return parent::tvValue($r,$name,$asUrl);
     }
 }
 $helper=new SS028PricingHelper($mx);

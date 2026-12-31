@@ -1,0 +1,67 @@
+"""R5 contextual controls with real PHP metadata/envelope and mocked AJAX; not native MODX."""
+import json, pathlib, os, subprocess
+from playwright.sync_api import sync_playwright
+root=pathlib.Path(__file__).resolve().parents[1]
+config=root/'schemastudio/model/schemastudio/config'
+registry=f'require "{config}/propertyregistry.class.php";require "{config}/instanceconfig.class.php";require "{config}/extensionconfig.class.php";'
+seed=json.loads(subprocess.check_output(['php','-r',registry+'echo json_encode(["manifest"=>SchemaStudioTemplateConfig::manifest(),"fields"=>SchemaStudioTemplateConfig::fields(),"field_labels"=>SchemaStudioTemplateConfig::fieldLabels(),"itemlist"=>["version"=>1,"types"=>SchemaStudioPropertyRegistry::manifest(),"galleryFields"=>SchemaStudioInstanceConfig::galleryFields(),"maxInstances"=>SchemaStudioInstanceConfig::MAX_INSTANCES,"singletonTypes"=>SchemaStudioSingletonGraph::types(),"memberRoles"=>SchemaStudioExtensionConfig::memberRoles(),"pageListMentions"=>true]]);']))
+defs=json.loads(subprocess.check_output(['php','-r',f'require "{config}/globalconfig.class.php";echo json_encode(["config"=>SchemaStudioGlobalConfig::defaults(),"sources"=>SchemaStudioGlobalConfig::sourceOptions()]);']))
+assets=root/'assets/components/schemastudio/mgr'
+mock='''window.SchemaStudioCMP={connector:'mock',resource_id:0};let featureNodes=[],seed=SEED,defs=GLOBALDEFS,calls=[],wrongTarget=false,token='a'.repeat(64),base={version:'2.0',enabled:false,blocks:{}};
+window.MODx={Ajax:{request(req){let p=req.params;calls.push({...p});let o={},key=p.scope==='global'?p.context_key:p.scope==='resource'?Number(p.resource_id):Number(p.template_id),c;
+if(p.op==='init')o={...seed,extended_enabled:true,templates:[{id:7,name:'Услуги'}],all_tvs:[{name:'team',caption:'Команда'},{name:'price',caption:'Цена'}]};
+else if(p.op==='overview')o={templates:[{id:7,name:'Услуги',count:1,blocks:0,enabled:false}]};
+else if(p.op==='directory')o={rows:[{id:21,name:'Страница',context:'web',template:7,published:true,individual:false}],more:false};
+else if(p.op==='load')o={scope:'template',key:Number(p.template_id),revision:token,exists:false,legacy:false,config:base,resources:[{id:21,name:'Страница',context:'web'}],count:1,tvs:[{name:'team',caption:'Команда'},{name:'price',caption:'Цена'}]};
+else if(p.op==='global_contexts')o={contexts:[{key:'web',name:'Site'},{key:'other',name:'Other'}],sources:defs.sources};
+else if(p.op==='global_load')o={scope:'global',key:p.context_key,revision:'c'.repeat(64),exists:false,legacy:false,config:defs.config,resources:[{id:21,name:'Страница'}],settings:{site_url:'https://example.test/ '}};
+else if(p.op==='versioned_read')o={scope:p.scope,key,revision:'b'.repeat(64),exists:false,legacy:false,config:null,globalTargets:{Person:true,Organization:true,LocalBusiness:false,WebSite:true}};
+else if(p.op==='versioned_preview'&&p.scope==='global'){c=JSON.parse(p.config_json);o={scope:p.scope,key,previewOnly:true,resource:{id:Number(p.global_resource_id),name:'Страница'},graph:{'@context':'https://schema.org','@graph':c.person.enabled?[{'@type':'Person',name:c.person.properties.name.value}]:[]},diagnostics:[],issues:[]};}
+else if(p.op==='versioned_preview'){c=JSON.parse(p.config_json);o={scope:p.scope,key:wrongTarget?99:key,previewOnly:true,jsonBudgetOk:true,resource:{id:Number(p.resource_id),name:'Страница',url:'https://example.test/21/'},graph:{'@context':'https://schema.org','@graph':featureNodes.concat(c.instances.filter(i=>i.enabled&&i.list.source!=='gallery').map(i=>({'@type':'ItemList','@id':'https://example.test/21/#list-'+i.id,name:i.name,numberOfItems:1})))},listStats:Object.fromEntries(c.instances.map(i=>[i.id,{found:1,accepted:1,generated:i.list.source==='gallery'?0:1,excluded:i.list.source==='gallery'?1:0,truncated:false}])),issues:[],diagnostics:[],warnings:['Черновик не опубликован']};}
+else if(p.op==='versioned_export')o={scope:p.scope,key,file:{format:p.scope==='global'?'schemastudio/global-config':'schemastudio/config',format_version:['2.1','1.1'].includes(JSON.parse(p.config_json).version)?2:1,...(p.scope==='global'?{}:{scope:p.scope}),config:JSON.parse(p.config_json)}};
+else if(p.op==='versioned_import')o={scope:p.scope,key,config:JSON.parse(p.config_json).config,warnings:[]};
+else {setTimeout(()=>req.listeners.failure.fn({message:'Unexpected operation '+p.op}),5);return;}
+setTimeout(()=>req.listeners.success.fn({success:true,object:o}),5);}}};'''.replace('SEED',json.dumps(seed,ensure_ascii=False)).replace('GLOBALDEFS',json.dumps(defs,ensure_ascii=False))
+html='<meta charset="utf-8"><style>'+ (assets/'css/studio.css').read_text()+'</style><div id="ss-studio" class="ss-studio"></div><script>'+mock+'</script><script>'+(assets/'js/studio.js').read_text()+'</script>'
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=os.environ.get('SS_CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox'])
+    page=browser.new_page(viewport={'width':1450,'height':1000},accept_downloads=True);page.set_default_timeout(5000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));confirm=[True]
+    page.on('dialog',lambda d:d.accept() if confirm[0] else d.dismiss());page.set_content(html)
+    def btn(name):return page.get_by_role('button',name=name,exact=True)
+    def add(typ,universal=False):
+        btn('+ Добавить блок').click();page.get_by_placeholder('Название или тип Schema.org').fill(typ)
+        loc=page.locator('.ss-itemlist-catalog') if universal else page.locator('.ss-review-catalog') if typ=='Review' else page.locator('.ss-catalog-list .ss-graph-row').filter(has=page.get_by_text(typ,exact=True))
+        loc.get_by_role('button',name='Добавить',exact=True).click()
+    def select_block(typ):page.locator('.ss-blockname').filter(has=page.get_by_text(typ,exact=True)).click()
+    def count(op):return page.evaluate('(op)=>calls.filter(x=>x.op===op).length',op)
+    def preview():
+        btn('Предпросмотр JSON-LD').click();page.locator('dialog[open]').wait_for();payload=json.loads(page.evaluate("calls.filter(x=>x.op==='versioned_preview').at(-1).config_json"));btn('Закрыть').click();return payload
+    def upload(raw,global_=False):
+        with page.expect_file_chooser() as fc:btn('Импорт JSON').click()
+        fc.value.set_files({'name':'draft.json','mimeType':'application/json','buffer':raw});page.locator('.ss-operation').filter(has_text='Импорт в редактор' if global_ else 'Расширенный черновик загружен').wait_for()
+    def download():
+        with page.expect_download() as dl:btn('Экспорт JSON').click()
+        return pathlib.Path(dl.value.path()).read_bytes()
+    def prop(k,v):
+        page.get_by_label('Свойство сущности '+k,exact=True).check();page.get_by_label('Значение сущности '+k,exact=True).fill(v)
+    page.locator('.ss-nav').get_by_role('button',name='Шаблоны',exact=True).click();btn('Открыть').click();page.wait_for_selector('.ss-add .ss-btn:enabled');add('WebPage');page.get_by_text('Микроразметка включена',exact=True).click()
+    page.get_by_label('Тип страницы',exact=True).select_option('ProfilePage')
+    target=page.get_by_label('Расширенная основная сущность');assert target.locator('option[value="PagePerson"]').is_disabled();print('PASS unconfigured local Person visible but disabled')
+    add('Person');assert page.locator('[data-entity-property="name"] .ss-required').is_visible();select_block('WebPage');page.get_by_label('Расширенная основная сущность').select_option('PagePerson');print('PASS standalone local Person and explicit ProfilePage subject')
+    add('ItemList',True);page.get_by_label('Название списка',exact=True).fill('Local services');page.locator('[data-relation-role="member.provider"]').select_option('PagePerson');assert page.locator('[data-relation-role="member.isRelatedTo"] option[value="Product"]').is_disabled();add('Product');assert page.locator('[data-entity-property="name"] .ss-required').is_visible();assert not page.locator('[data-entity-property="offers.availability"]').count();prop('offers.price','100 RUB');prop('offers.availability','InStock');assert page.locator('[data-entity-property="offers.availability"] .ss-required').is_visible();select_block('Local services');page.locator('[data-relation-role="member.isRelatedTo"]').select_option('Product');print('PASS Product dependent fields and independent related-service/provider roles')
+    add('ItemList',True);page.get_by_label('Название списка',exact=True).fill('Local apps');page.get_by_label('Тип элементов',exact=True).select_option('SoftwareApplication');page.locator('[data-relation-role="member.creator"]').select_option('PagePerson');page.locator('[data-relation-role="member.publisher"]').select_option('Organization');print('PASS separate application creator and publisher')
+    p=preview();assert p['extension']['page']=={'type':'ProfilePage','mainEntity':'PagePerson'};assert len(p['extension']['relations'])==4;assert not btn('+ Добавить связь').count();print('PASS exact portable relationship payload; no generic add-relation control')
+    add('SoftwareApplication');add('Review');page.get_by_label('Оцениваемая сущность',exact=True).select_option('Product');assert not btn('+ Добавить оцениваемую сущность').count();add('Review');page.get_by_label('Оцениваемая сущность',exact=True).select_option('SoftwareApplication');p=preview();assert [r['subject'] for r in p['extension']['reviews']]==['Product','SoftwareApplication'];print('PASS independent review subjects via catalog')
+    raw=download();subprocess.run(['php','-r',f'require "{config}/configenvelope.class.php";SchemaStudioConfigEnvelope::unpack(stream_get_contents(STDIN),"template");'],input=raw,check=True);print('PASS actual browser export accepted by PHP envelope')
+    select_block('Product');page.get_by_label('Свойство сущности offers.priceCurrency',exact=True).check()
+    page.get_by_label('Свойство сущности offers.price',exact=True).uncheck();assert not page.locator('[data-entity-property="offers.priceCurrency"]').count();p=preview();props=p['extension']['singletons']['Product']['properties'];assert props['offers.price']['value']=='100 RUB' and not props['offers.price']['enabled'] and not props['offers.priceCurrency']['enabled'] and not props['offers.availability']['enabled'];print('PASS price off disables dependent mappings but retains draft values')
+    page.get_by_label('Свойство сущности offers.price',exact=True).check();assert page.get_by_label('Значение сущности offers.price',exact=True).input_value()=='100 RUB'
+    select_block('Local services');page.get_by_label('Свойство offers.price',exact=True).check();page.get_by_label('Свойство offers.priceCurrency',exact=True).check();page.get_by_label('Свойство offers.price',exact=True).uncheck();p=preview();props=p['instances'][0]['properties'];assert not props['offers.priceCurrency']['enabled'] and not props['offers.price']['enabled'];print('PASS list price off releases incomplete dependent mappings')
+    page.evaluate("featureNodes=[{'@type':'Product',name:'Test'}]");btn('Предпросмотр JSON-LD').click();page.locator('dialog[open]').wait_for();btn('Диагностика').click();detail=page.locator('.ss-search-features');detail.locator('summary').click();assert detail.get_by_text('Google, товарный сниппет:',exact=False).is_visible();assert detail.get_by_text('Яндекс, товарный сниппет:',exact=False).is_visible();btn('Закрыть').click();page.evaluate('featureNodes=[]');print('PASS search conditions render separately in actual preview diagnostics')
+    select_block('Person');page.get_by_text('Сущность включена',exact=True).click();select_block('Local services');assert page.locator('[data-relation-role="member.provider"]').input_value()=='PagePerson';assert page.locator('[data-relation-role="member.provider"] option[value="PagePerson"]').is_disabled();p=preview();assert p['extension']['relations'][0]['to']=='PagePerson';print('PASS disabled local target not replaced by global')
+    select_block('Local services');cb=page.get_by_label('Связать список со страницей (mentions)',exact=True);assert not cb.is_checked();cb.check();p=preview();sid=p['instances'][0]['id'];assert {'from':'WebPage','property':'mentions','to':'instance:'+sid} in p['extension']['relations'];print('PASS opt-in list to page')
+    select_block('Local apps');cb=page.get_by_label('Связать список со страницей (mentions)',exact=True);assert not cb.is_checked();cb.check();p=preview();assert len([r for r in p['extension']['relations'] if r['property']=='mentions'])==2;print('PASS independent multiple lists')
+    raw=download();subprocess.run(['php','-r',f'require "{config}/configenvelope.class.php";SchemaStudioConfigEnvelope::unpack(stream_get_contents(STDIN),"template");'],input=raw,check=True);print('PASS mentions export accepted by PHP envelope')
+    select_block('Local services');page.get_by_label('Связать список со страницей (mentions)',exact=True).uncheck();p=preview();assert len([r for r in p['extension']['relations'] if r['property']=='mentions'])==1;print('PASS remove only selected relation')
+    page.locator('.ss-nav').get_by_role('button',name='Глобальные сущности',exact=True).click();btn('Person').click();btn('+ Добавить Person').click();assert page.locator('.ss-person-editor').evaluate('(e)=>getComputedStyle(e).paddingLeft')=='16px';assert page.locator('.ss-person-editor [data-entity-property="name"] .ss-required').is_visible();print('PASS global Person tab, required marker and common card padding')
+    assert not errors,errors;browser.close()

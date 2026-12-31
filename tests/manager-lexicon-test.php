@@ -34,7 +34,7 @@ $r=SchemaStudioManagerLexicon::diagnostics($m);$j=json_encode($r,JSON_HEX_TAG|JS
 lcCheck(strpos($j,'</script>')===false&&json_decode($j,true)===$r,'bootstrap JSON hex encoding retains text safely');
 
 $cr=lcTopic('ru','cmp');$ce=lcTopic('en','cmp');
-lcCheck(count($cr)===483&&array_keys($cr)===array_keys($ce),'CMP key parity');
+lcCheck(count($cr)===527&&array_keys($cr)===array_keys($ce),'CMP key parity');
 $m=new SS028LexiconModxDouble();$m->culture='en';$r=SchemaStudioManagerLexicon::cmp($m);
 lcCheck($r['overview']==='Overview'&&$r['save']==='Save'&&end($m->lexicon->topics)==='en:schemastudio:cmp','CMP native English topic');
 $m->version='2.8.6-pl';$m->managerLanguage='ru';$r=SchemaStudioManagerLexicon::cmp($m);
@@ -46,14 +46,14 @@ lcCheck($r['overview']==='Overview'&&$r['resource_count']==='Resources: ','CMP b
 $d=SchemaStudioManagerLexicon::diagnostics($m);lcCheck($d['preview_title']==='JSON-LD preview'&&!isset($d['overview']),'CMP and diagnostic topics remain separate');
 
 $m=new SS028LexiconModxDouble();$m->culture='en';$r=SchemaStudioManagerLexicon::cmp($m);
-lcCheck(count($r)===483&&$r['item_generic_list']==='Universal list'&&$r['price_tariffs']==='Tariffs'&&$r['price_from']==='From','I18N-C English ItemList and price entries');
+lcCheck(count($r)===527&&$r['item_generic_list']==='Universal list'&&$r['price_tariffs']==='Tariffs'&&$r['price_from']==='From','I18N-C English ItemList and price entries');
 $m->culture='ru';$r=SchemaStudioManagerLexicon::cmp($m);
 lcCheck($r['item_generic_list']==='Универсальный список'&&$r['price_tariffs']==='Тарифы'&&$r['price_from']==='От','I18N-C Russian ItemList and price entries');
 $m->culture='en';$m->overrides=['schemastudio.cmp.price_currency'=>'Custom currency','schemastudio.cmp.price_tariff_name'=>"\xff"];$r=SchemaStudioManagerLexicon::cmp($m);
 lcCheck($r['price_currency']==='Custom currency'&&$r['price_tariff_name']==='Tariff name','I18N-C native override and fallback');
 
 $m=new SS028LexiconModxDouble();$m->culture='en';$r=SchemaStudioManagerLexicon::cmp($m);
-lcCheck(count($r)===483&&$r['editor_reviews_and_aggregate_rating']==='Reviews and aggregate rating'&&$r['editor_opening_hours']==='Opening hours'&&$r['editor_commerce']==='Commerce','I18N-D English extended editor entries');
+lcCheck(count($r)===527&&$r['editor_reviews_and_aggregate_rating']==='Reviews and aggregate rating'&&$r['editor_opening_hours']==='Opening hours'&&$r['editor_commerce']==='Commerce','I18N-D English extended editor entries');
 $m->culture='ru';$r=SchemaStudioManagerLexicon::cmp($m);
 lcCheck($r['editor_reviews_and_aggregate_rating']==='Отзывы и совокупный рейтинг'&&$r['editor_opening_hours']==='График работы'&&$r['editor_commerce']==='Коммерция','I18N-D Russian extended editor entries');
 $m->culture='en';$m->overrides=['schemastudio.cmp.editor_block_catalog'=>'Custom catalog','schemastudio.cmp.editor_reviews_and_aggregate_rating'=>"\xff"];$r=SchemaStudioManagerLexicon::cmp($m);

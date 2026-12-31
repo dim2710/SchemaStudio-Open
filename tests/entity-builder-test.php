@@ -62,4 +62,9 @@ check($values('Service',['name'=>'&#91;&#91;secret&#93;&#93;'])['node']===null,'
 check(!isset($values('Service',['name'=>'S','url'=>'javascript:alert(1)'])['node']['url']),'SS028 non HTTP scheme omitted');
 check(!isset($values('Person',['name'=>'P','sameAs'=>array_fill(0,33,'https://example.test/')])['node']['sameAs']),'SS028 bounded multi-value input');
 try{$values('Person',['name'=>'P','offers.price'=>'1']);throw new RuntimeException('wrong type accepted');}catch(InvalidArgumentException $e){check(true,'SS028 unknown cross-type property rejected');}
-echo 'SS028 ENTITY BUILDER PASS'.PHP_EOL;
+$p=$values('Product',['name'=>'Widget','offers.price'=>'100 RUB','offers.availability'=>'InStock']);
+check(($p['node']['offers']['availability']??null)==='https://schema.org/InStock','SS028 Product availability valid enum');
+$p=$values('Product',['name'=>'Widget','offers.price'=>'100 RUB','offers.availability'=>'https://example.test/invalid']);
+check(isset($p['node']['offers'])&&!isset($p['node']['offers']['availability']),'SS028 invalid availability does not invent or suppress valid price');
+check(!isset($values('Product',['name'=>'Widget','offers.availability'=>'InStock'])['node']['offers']),'SS028 availability alone does not invent Offer');
+echo 'SS028 ENTITY BUILDER PASS' .PHP_EOL;

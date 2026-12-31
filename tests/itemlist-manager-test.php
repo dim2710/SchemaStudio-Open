@@ -10,9 +10,14 @@ $pv->user=versionUser(true,false);ilcheck(!action($pv,'init')['success'],'metada
 $pv->user=$admin;
 $r=action($pv,'init',['itemlist'=>['types'=>['Injected'=>['manual']]],'maxInstances'=>99999]);
 $meta=$r['object']['itemlist']??null;
-$expected=['version'=>1,'types'=>SchemaStudioPropertyRegistry::manifest(),'galleryFields'=>SchemaStudioInstanceConfig::galleryFields(),'maxInstances'=>SchemaStudioInstanceConfig::MAX_INSTANCES];
+$expected=['version'=>1,'types'=>SchemaStudioPropertyRegistry::manifest(),'galleryFields'=>SchemaStudioInstanceConfig::galleryFields(),'maxInstances'=>SchemaStudioInstanceConfig::MAX_INSTANCES,'singletonTypes'=>SchemaStudioSingletonGraph::types(),'memberRoles'=>SchemaStudioExtensionConfig::memberRoles(),'pageListMentions'=>true];
 ilcheck($r['success']&&$meta===$expected,'init emits exact trusted registry and limits');
 ilcheck(isset($r['object']['templates'],$r['object']['manifest'],$r['object']['fields'],$r['object']['all_tvs']),'legacy initialization metadata retained');
+$r=versionAction($pv,'read',$res+['relation_targets'=>1,'context_key'=>'other']);
+ilcheck($r['success']&&$r['object']['globalTargets']===['Person'=>true,'Organization'=>true,'LocalBusiness'=>false,'WebSite'=>false],'global target flags from authorized resource context');
+$r=versionAction($pv,'read',$res);ilcheck($r['success']&&!array_key_exists('globalTargets',$r['object']),'old resource read contract unchanged');
+$pv->user=null;$r=versionAction($pv,'read',$res+['relation_targets'=>1]);ilcheck(!$r['success']&&!isset($r['object']['globalTargets']),'anonymous cannot read target flags');$pv->user=$admin;
+
 ilcheck(count($meta['types'])===6&&!isset($meta['types']['Injected']),'only registered item types');
 foreach ($meta['types'] as $type=>$properties) foreach ($properties as $p) if (in_array('manual',$p['sources'],true)) throw new RuntimeException('Unexpected manual source');
 ilcheck(true,'no shared manual member mapping');
